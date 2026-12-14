@@ -1,0 +1,5 @@
+{
+  "name": "vam/base:2",
+  "version": "fixture-3",
+  "files": { "build-rootfs.sh": "1d98b3f330fca90d97a4b79456c93873d44079bd16924dbf279c17bdd518f34a" }
+}

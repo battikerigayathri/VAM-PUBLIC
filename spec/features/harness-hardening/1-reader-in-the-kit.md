@@ -46,11 +46,11 @@ a warning.
 
 **HH-R10.** WHEN `scripts/release/package.sh --kind node` runs with `--doc PATH`, `--doc-render PATH` and `--pdfium DIR`, THE SYSTEM SHALL place `vam-doc` and `vam-doc-render` (mode 755) at the bundle top beside `vam-runtime`, place `share/vam/base/pdfium/libpdfium.so` and `share/vam/base/pdfium/licenses/*`, and list `pdfium/libpdfium.so` with its sha256 in `share/vam/base/manifest.json`.
 Unproven: script test `scripts/release/test/package.test.sh`, "node bundle" section (extended: every existing node call gains the three flags; the "holds" list and the "manifest lists exactly the kit files" check gain the new items; the sha256 check passes; the files equal the inputs; the archive stays reproducible).
-Status: pending
+Status: met
 
 **HH-R11.** WHEN `package.sh --kind node` is missing `--doc`, `--doc-render` or `--pdfium`, or a named file is missing or empty (including `libpdfium.so` in the `--pdfium` directory), THE SYSTEM SHALL refuse, name what is missing and write no archive.
 Unproven: script test `scripts/release/test/package.test.sh`, "refusals" section (extended; the existing missing-broker refusal still names the broker).
-Status: pending
+Status: met
 
 **HH-R12.** WHEN the release build workflow builds the x86_64 node bundle, THE SYSTEM SHALL build `vam-doc` as a static x86_64 musl binary in the Ubuntu `guest` job (beside `vam-runtime`, uploaded with it) and `vam-doc-render` as an x86_64 glibc binary in the AlmaLinux `node-x86_64` job, both with the `release-guest` profile as `build-rootfs.sh` builds them; run `scripts/base/fetch-pdfium.sh x86_64` (its pinned download and sha256 check) in the node job; pass all three to `package.sh`; and its "Check the bundle" step SHALL fail unless `vam-doc` is statically linked, `vam-doc-render` is an x86-64 ELF and the manifest sha256 check (which now covers `pdfium/libpdfium.so`) passes. Workflow rules stay as they are (pinned actions, `if-no-files-found: error`, short retention).
 Unproven: one `release-build` run on the wave PR (`CI: release-build=yes`), plus `scripts/release/test/workflow.test.sh`.
@@ -58,31 +58,31 @@ Status: pending
 
 **HH-R13.** WHEN `vam node init` builds the base image or a curated image (`--image`) from a kit, THE SYSTEM SHALL find `vam-doc` and `vam-doc-render` the way it finds `vam-runtime` (beside `vam`, else at the bundle top) and run the kit's `build-rootfs.sh` with `VAM_DOC_PATH`, `VAM_DOC_RENDER_PATH` and `VAM_PDFIUM_DIR=<kit>/pdfium` set to absolute paths. Building from a checkout is unchanged.
 Scenario: `node-init-from-a-release-bundle-hands-the-reader-to-the-image-build` (new); regression: `node-init-from-a-release-bundle-needs-no-checkout`, `node-init-from-a-newer-bundle-keeps-the-state` (unchanged, still green)
-Status: pending
+Status: met
 
 **HH-R14.** WHEN `vam node init` would build from a kit that lacks `vam-doc`, `vam-doc-render` or `pdfium/libpdfium.so`, THE SYSTEM SHALL stop before the stamp check and before running `build-rootfs.sh` (in both the base and the image steps), say `this kit has no document reader`, name the missing file and name the first bundle version that has it (0.1.0-rc.8); and `vam node init --check` SHALL show the kit line with status `Missing` and the same reason.
 Scenario: `node-init-from-a-bundle-without-the-reader-stops-and-says-so` (new)
-Status: pending
+Status: met
 
 **HH-R15.** WHEN a kit's `pdfium/libpdfium.so` does not match the sha256 in its manifest, THE SYSTEM SHALL refuse the kit with the existing "does not match its manifest" error naming the file (`vam node init --check`: kit line `Wrong`).
 Unproven: unit test `a_changed_pdfium_fails_the_kit` (new) in `node_install.rs`.
-Status: pending
+Status: met
 
 **HH-R16.** WHEN the `vam-doc` or `vam-doc-render` in a bundle changes and everything else stays the same, THE SYSTEM SHALL treat the built base and images as stale and rebuild them (the kit stamp includes both sha256 values).
 Unproven: unit test `kit_stamp_changes_with_the_reader` (new; the existing `the_kit_stamp_follows_the_manifest_and_the_runtime` is updated for the new stamp inputs).
-Status: pending
+Status: met
 
 **HH-R17.** WHEN `scripts/build-rootfs.sh` runs with `VAM_PDFIUM_DIR` set, THE SYSTEM SHALL take `libpdfium.so` and `licenses/` from that directory, download nothing and never change or remove that directory (only a temporary directory it made itself is removed); WHEN `VAM_PDFIUM_DIR` has no `libpdfium.so`, it SHALL exit 2 naming the missing file before Docker runs.
 Unproven: script test `scripts/release/test/rootfs-reader.test.sh` (new): a minimal static ELF64 x86-64 header written by the test stands in for `vam-runtime` and `vam-doc`; with an empty `VAM_PDFIUM_DIR` the script stops naming `libpdfium.so`; with a filled one and `PATH` holding a `docker` and `curl` stub that fail loudly, it gets past the reader steps without calling `curl` and the directory is byte for byte unchanged after the run stops at the `docker` stub.
-Status: pending
+Status: met
 
 **HH-R18.** WHEN `scripts/build-rootfs.sh` builds the standard base (any `--image`) with `--runtime` and `VAM_DOC_PATH` or `VAM_DOC_RENDER_PATH` is not set, THE SYSTEM SHALL exit 2 after the existing `--runtime` and `VAM_DOC_PATH` ELF checks and before any Docker call, with a line saying the image would have no document reader and naming the variable; WHEN `--no-doc` is given it SHALL instead build as today without a reader and print one warning. This replaces the two warnings for the standard base; the minimal base keeps its `vam-doc` warning, and builds without `--runtime` keep building the reader themselves.
 Unproven: script test `scripts/release/test/rootfs-reader.test.sh` (new): no reader stops with the reader line and exit 2 before the `docker` stub; `--no-doc` passes that point and reaches the `docker` stub.
-Status: pending
+Status: met
 
 **HH-R19.** WHEN the CI microVM assets are built (`scripts/e2e/firecracker-assets.sh`, the base and every extra image), THE SYSTEM SHALL pass `--no-doc`, so the CI images keep today's content.
 Unproven: script test `scripts/release/test/rootfs-reader.test.sh` checks that every `build-rootfs.sh --runtime` call in `firecracker-assets.sh` carries `--no-doc`.
-Status: pending
+Status: met
 
 ## Scenarios
 

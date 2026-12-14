@@ -1,0 +1,41 @@
+id: node-init-from-a-bundle-without-the-reader-stops-and-says-so
+title: A bundle with no document reader is refused before any image is built, and the check says why
+description: >
+  A node bundle from before the reader shipped has no `vam-doc`, no `vam-doc-render` and no
+  `pdfium/libpdfium.so`. `vam node init --check` run from it shows the kit as missing with the
+  reason `this kit has no document reader`, naming `vam-doc` and the first bundle version that
+  has it, and changes nothing. `vam node init --no-systemd` from it then exits non-zero with the
+  same reason and builds no base: it never says `done base`, so no image that reads documents as
+  binary files is made.
+
+  The fixture tree's `kit-3` is such a bundle: the same stub kit builder, no reader files.
+tags: [release]
+needs: process
+given: []
+when:
+  - cli:
+      args: [node, init, --check, --root, "{{root}}", --vamd, "{{vamd}}"]
+      root: { from: node-init/bundle }
+      cwd: root
+      copyCli: kit-3/vam
+      exit: fail
+      unchanged: true
+      contains:
+        - "missing kit"
+        - "this kit has no document reader"
+        - "vam-doc"
+        - "0.1.0-rc.8"
+  - cli:
+      args: [node, init, --root, "{{root}}", --no-systemd, --vamd, "{{vamd}}"]
+      root: { same: true }
+      cwd: root
+      copyCli: kit-3/vam
+      exit: fail
+      contains:
+        - "this kit has no document reader"
+        - "0.1.0-rc.8"
+      absent:
+        - "done base"
+guards:
+  - vam:crates/vam-cli/src/cmd/node_install.rs
+status: active
