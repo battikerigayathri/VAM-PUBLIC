@@ -665,9 +665,9 @@ jobs:
             done
             echo
             echo "turn commits (W6b-ii):"
-            { clean | grep -a 'turn commit snapshot:' || true; } | sed -E 's/.*turn commit snapshot: /    snapshot: /' | head -n 20
-            { grep -ah 'turn commit: sync_ms' /tmp/vam-fc-vm-*.stdout* 2>/dev/null || true; } | tr -d '\r' | sed -E 's/.*turn commit: /    freeze: /' | head -n 20
-            { clean | grep -a 'stop settled:' || true; } | sed -E 's/.*stop settled: /    stop settled: /' | head -n 10
+            { clean | grep -a 'turn commit snapshot:' || true; } | sed -E 's/.*turn commit snapshot: /    snapshot: /' | head -n 20 || true
+            { grep -ah 'turn commit: sync_ms' /tmp/vam-fc-vm-*.stdout* 2>/dev/null || true; } | tr -d '\r' | sed -E 's/.*turn commit: /    freeze: /' | head -n 20 || true
+            { clean | grep -a 'stop settled:' || true; } | sed -E 's/.*stop settled: /    stop settled: /' | head -n 10 || true
             { grep -h 'turn_commit_cost:' "$RUNNER_TEMP"/vmlogs/turn-commit-cost.log 2>/dev/null || true; } | sed 's/^/    probe: /'
             echo
             echo "scenarios (microVM):"
