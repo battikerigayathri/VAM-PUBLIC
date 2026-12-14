@@ -167,6 +167,17 @@ fn asset(root: &Path, check: &str, file: &str, executable: bool, fix: &str) -> L
         );
     }
     match recorded_pin(&assets, check) {
+        // A kernel recorded under an older pin is not the kernel this vam carries.
+        Some(p) if check == "kernel" && is_sha256_hex(&p) && p != pin("KERNEL_SHA256") => bad(
+            check,
+            Status::Wrong,
+            format!(
+                "{} was installed under the pin {p}; this vam pins {}",
+                path.display(),
+                pin("KERNEL_SHA256")
+            ),
+            fix,
+        ),
         Some(p) if is_sha256_hex(&p) => match sha256_file(&path) {
             Ok(actual) if actual == p => ok(check, format!("{} (sha256 matches)", path.display())),
             Ok(actual) => bad(
@@ -599,25 +610,25 @@ mod tests {
     fn a_recorded_sha256_that_does_not_match_is_wrong_and_one_that_does_is_ok() {
         let t = tempfile::tempdir().unwrap();
         ready(t.path());
-        let real = sha256_file(&t.path().join("var/lib/vam/assets/vmlinux")).unwrap();
+        let real = sha256_file(&t.path().join("var/lib/vam/assets/jailer")).unwrap();
         write(
             t.path(),
             "var/lib/vam/assets/assets.pins",
-            &format!("kernel={real}\n"),
+            &format!("jailer={real}\n"),
             0o644,
         );
         assert_eq!(
-            asset(t.path(), "kernel", "vmlinux", false, "f").status,
+            asset(t.path(), "jailer", "jailer", true, "f").status,
             Status::Ok
         );
         write(
             t.path(),
             "var/lib/vam/assets/assets.pins",
-            &format!("kernel={}\n", "0".repeat(64)),
+            &format!("jailer={}\n", "0".repeat(64)),
             0o644,
         );
         assert_eq!(
-            asset(t.path(), "kernel", "vmlinux", false, "f").status,
+            asset(t.path(), "jailer", "jailer", true, "f").status,
             Status::Wrong
         );
     }
@@ -658,6 +669,55 @@ mod tests {
     fn the_pins_are_the_ones_firecracker_assets_sh_sources() {
         assert_eq!(pin("FC_VERSION"), "v1.16.1");
         assert!(is_sha256_hex(&pin("KERNEL_SHA256")));
+        assert_eq!(pin("KERNEL_NAME"), "vmlinux-6.18.65");
+        let url = pin("KERNEL_URL");
+        assert!(
+            url.contains("firecracker-ci/20261209-90f750c9a2cf-0/"),
+            "{url}"
+        );
+        assert!(!url.contains("v1.15"), "{url}");
+    }
+
+    #[test]
+    fn a_kernel_from_an_older_pin_is_wrong() {
+        let t = tempfile::tempdir().unwrap();
+        ready(t.path());
+        let old = sha256_file(&t.path().join("var/lib/vam/assets/vmlinux")).unwrap();
+        assert_ne!(old, pin("KERNEL_SHA256"));
+        // The file matches what was recorded, but the recorded pin is not this vam's pin.
+        write(
+            t.path(),
+            "var/lib/vam/assets/assets.pins",
+            &format!("kernel={old}\n"),
+            0o644,
+        );
+        let l = asset(t.path(), "kernel", "vmlinux", false, "run `vam node init`");
+        assert_eq!(l.status, Status::Wrong, "{}", l.detail);
+        assert!(l.detail.contains(&old), "{}", l.detail);
+        assert!(l.detail.contains(&pin("KERNEL_SHA256")), "{}", l.detail);
+        assert!(l.fix.contains("vam node init"), "{}", l.fix);
+        // A recorded pin that is not a sha256 stays "not compared".
+        write(
+            t.path(),
+            "var/lib/vam/assets/assets.pins",
+            "kernel=fixture\n",
+            0o644,
+        );
+        assert_eq!(
+            asset(t.path(), "kernel", "vmlinux", false, "f").status,
+            Status::Ok
+        );
+        // A recorded pin equal to the embedded one still compares the file to it.
+        write(
+            t.path(),
+            "var/lib/vam/assets/assets.pins",
+            &format!("kernel={}\n", pin("KERNEL_SHA256")),
+            0o644,
+        );
+        assert_eq!(
+            asset(t.path(), "kernel", "vmlinux", false, "f").status,
+            Status::Wrong
+        );
     }
 
     #[test]
