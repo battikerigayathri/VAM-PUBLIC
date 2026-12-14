@@ -81,8 +81,9 @@ already decided, applying or sent back answers 409 as already decided, and an ow
 403 with the reason on the card (`applyRefused`), so only Discard is offered.
 
 When it is taken, vamd settles the gate as SUBMITTED and answers at once. The job goes back to `running` and its hidden
-copy is rebuilt from the main Space's latest saved files, outside `.vam/` and `workspace/.vam/`, with every file the job
-changed put back on top (or removed where it deleted it); the copy keeps its own `.vam/` and `workspace/.vam/`, so its
+copy is rebuilt from the main Space's latest saved files, outside `.vam/`, `workspace/.vam/` and the connection skill folders
+`skills/mcp-<id>/`, with every file the job changed put back on top (or removed where it deleted it); the copy keeps its own
+`.vam/`, `workspace/.vam/` and `skills/mcp-<id>/`, so its
 conversation carries on. Where the main Space changed the same file differently, or put a file where the job needs a
 folder (or the reverse), the job's version is kept and the path is an overlap. A new run starts on the same background
 thread, as the same person, agent, version and model, with the owner's message followed by a host note that the files

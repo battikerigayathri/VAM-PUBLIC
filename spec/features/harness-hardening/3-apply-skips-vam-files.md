@@ -54,7 +54,7 @@ Proves: unit test `three_way_skips_mcp_skill_folders` (new, `vam-storage`): base
 each hold `skills/mcp-jira/manifest.json` and `skills/mcp-jira/SKILLS.md` with three different
 chunk lists, and the copy also changed one user file; the result lists only the user file and no
 conflict.
-Status: pending
+Status: met
 
 **HH-R31** WHEN a job comes back for review (BG-R19, BG-R20) THE SYSTEM SHALL store and show no MCP
 skill path in the job's `changed_files` or `conflicts`, because both come from the compare in
@@ -63,13 +63,13 @@ Proves: `a-background-job-applies-cleanly-beside-a-connection` (new): the member
 connection, so every session seeds its skill; the job writes one file; the review gate's message
 names that file and no `mcp-` path; Apply succeeds with the file in the main Space and the job
 applied. This scenario is the end-to-end guard; HH-R30's unit test is the proof of the skip.
-Status: pending
+Status: met
 
 **HH-R32** WHEN Apply is given a change that names an MCP skill path
 (`vam_storage::apply_changes`) THE SYSTEM SHALL refuse it as `UnsafePath`, as it does for `.vam/`,
 so main's own MCP skill entries are never replaced by the copy's.
 Proves: unit test `apply_changes_refuses_mcp_skill_path` (new, `vam-storage`).
-Status: pending
+Status: met
 
 **HH-R33** WHEN Ask for changes rebuilds the job's copy (`vam_storage::rebuild_copy`, BG-R42,
 BG-R43) THE SYSTEM SHALL take the copy's own MCP skill entries from the copy, as it does the
@@ -78,7 +78,7 @@ session of the copy reseeds them anyway.)
 Proves: unit test `rebuild_copy_keeps_its_own_mcp_skills` (new, `vam-storage`): differing
 `skills/mcp-x/` on all three sides; the result holds the copy's entries, `kept` counts only user
 files, `overlaps` is empty.
-Status: pending
+Status: met
 
 **HH-R34** WHEN a path only looks like an MCP skill path (`skills/mcp-x`, a file with no third
 part; `skills/mcp-notes.md`; `skills/mcpx/a`; `skills/mcp-/a`, an empty id;
@@ -86,7 +86,7 @@ part; `skills/mcp-notes.md`; `skills/mcpx/a`; `skills/mcp-/a`, an empty id;
 today.
 Proves: unit test `mcp_look_alike_paths_are_user_files` (new, `vam-storage`): each path changed by
 the copy only is listed as a change; changed differently on both sides, as a conflict.
-Status: pending
+Status: met
 
 ## Notes for the build
 
