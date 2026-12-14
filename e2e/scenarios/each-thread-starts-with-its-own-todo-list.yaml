@@ -1,0 +1,47 @@
+id: each-thread-starts-with-its-own-todo-list
+title: Each thread of a Space starts with its own todo list, not the one another thread wrote last
+description: >
+  Thread A writes a one-step plan (`alpha-chore`). A new thread in the same Space then reads its
+  todo file: it must not hold thread A's step (the mock answers "leaked" if it does, else "clean").
+  Then thread A runs again and reads its file: its own step is back (the mock answers "kept").
+  Red today: the todo file travels with the Space, so the new thread reads thread A's plan.
+tags: [chat]
+needs: process
+given:
+  - org-admin
+  - agent-with-todo-list
+when:
+  - chat: { text: "e2e-step:plan Plan the chore" }
+  - expect: { run: succeeded }
+  - identity-request: { as: org-admin, credential: key, path: "/v1/runs?pageSize=1", status: 200, remember: { field: statuses.0.threadId, as: tha } }
+  - identity-request: { as: org-admin, credential: key, path: "/v1/runs?pageSize=1", status: 200, remember: { field: statuses.0.spaceId, as: spa } }
+  - chat: { text: "e2e-step:look Read your list", thread: new }
+  - expect: { run: succeeded }
+  - expect: { thread: { role: assistant, contains: clean } }
+  - chat: { text: "e2e-step:back Read your list again", thread: { id: "{{tha}}", space: "{{spa}}" } }
+  - expect: { run: succeeded }
+then:
+  - expect: { thread: { role: assistant, contains: kept } }
+guards:
+  - vam:crates/vam-orchestrator/src/manager.rs
+  - vam:crates/vam-orchestrator/src/task_board.rs
+  - vam:crates/vam-storage/src/workspace.rs
+mock:
+  - when: { step: plan, toolName: todo_write }
+    reply: { text: Planned. }
+  - when: { step: plan }
+    reply: { toolCall: { name: todo_write, args: { todos: [ { id: "1", content: "alpha-chore", status: pending } ] } } }
+  - when: { step: look, toolName: read_file, contains: "alpha-chore" }
+    reply: { text: leaked }
+  - when: { step: look, toolName: read_file }
+    reply: { text: clean }
+  - when: { step: look }
+    reply: { toolCall: { name: read_file, args: { path: .vam/agent/todos.json } } }
+  - when: { step: back, toolName: read_file, contains: "alpha-chore" }
+    reply: { text: kept }
+  - when: { step: back, toolName: read_file }
+    reply: { text: lost }
+  - when: { step: back }
+    reply: { toolCall: { name: read_file, args: { path: .vam/agent/todos.json } } }
+expectFail: { step: when.6, class: product }
+status: pending
