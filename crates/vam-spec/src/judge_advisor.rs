@@ -43,8 +43,10 @@ pub const TRIGGERS: &[&str] = &["loop_warning", "repair", "judge_fail"];
 
 /// Output cap of an advisor reply, in tokens.
 pub const ADVISOR_MAX_TOKENS: i32 = 1024;
-/// Output cap of a judge reply, in tokens.
-pub const JUDGE_MAX_TOKENS: i32 = 512;
+/// Output cap of a judge reply, in tokens (HH-R42).
+pub const JUDGE_MAX_TOKENS: i32 = 1024;
+/// The one reason of a judge reply that was cut off before its JSON closed (HH-R41).
+pub const CUT_OFF_REASON: &str = "the review was cut off";
 /// Advisor calls per task (guest) and per run (vamd).
 pub const ADVISOR_PER_TASK: u32 = 3;
 pub const ADVISOR_PER_RUN: u32 = 10;
@@ -98,7 +100,8 @@ impl Verdict {
     }
 }
 
-/// Reads a judge reply. Surrounding whitespace and one Markdown code fence are allowed; anything
+/// Reads a judge reply. Surrounding whitespace and one Markdown code fence are allowed; a reply
+/// that opens a JSON object and ends before it closes is a `fail` with [`CUT_OFF_REASON`]; anything
 /// else that is not `{"verdict": "pass"|"fail", "reasons": [...]}` is an error. A fail keeps at
 /// most [`MAX_REASONS`] non-empty reasons, each cut to [`MAX_REASON_CHARS`] characters.
 pub fn parse_verdict(text: &str) -> Verdict {
@@ -107,8 +110,14 @@ pub fn parse_verdict(text: &str) -> Verdict {
         let rest = rest.strip_prefix("json").unwrap_or(rest);
         body = rest.strip_suffix("```").unwrap_or(rest).trim();
     }
-    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(body) else {
-        return Verdict::Error;
+    let map = match serde_json::from_str::<serde_json::Value>(body) {
+        Ok(serde_json::Value::Object(map)) => map,
+        // A reply that opens an object and ends before it closes was cut off: not passed
+        // (HH-R41). Any other unreadable reply stays an error.
+        Err(e) if e.is_eof() && body.starts_with('{') => {
+            return Verdict::Fail(vec![CUT_OFF_REASON.to_string()])
+        }
+        _ => return Verdict::Error,
     };
     match map.get("verdict").and_then(|v| v.as_str()) {
         Some("pass") => Verdict::Pass,
@@ -176,6 +185,22 @@ mod tests {
             Verdict::Fail(r) => assert_eq!(r.len(), MAX_REASONS),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_cut_off_reply_is_not_passed() {
+        let cut = || Verdict::Fail(vec![CUT_OFF_REASON.to_string()]);
+        assert_eq!(
+            parse_verdict(r#"{"verdict":"fail","reasons":["the total is mis"#),
+            cut()
+        );
+        assert_eq!(parse_verdict("```json\n{\"verdict\":\"pa"), cut());
+        assert_eq!(parse_verdict("{"), cut());
+        // Not cut off: plain text, a closed bad object and a broken one stay errors.
+        assert_eq!(parse_verdict("I think it passes"), Verdict::Error);
+        assert_eq!(parse_verdict(r#"{"verdict":"pass"}}"#), Verdict::Error);
+        assert_eq!(parse_verdict(r#"{"verdict" "pass"}"#), Verdict::Error);
+        assert_eq!(JUDGE_MAX_TOKENS, 1024);
     }
 
     #[test]

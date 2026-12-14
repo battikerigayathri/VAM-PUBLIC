@@ -7420,10 +7420,22 @@ components:
         show: { type: array, items: { type: string, enum: [markdown, cards, asks, pages] } }
     AppSurface:
       type: object
-      required: [appId, surface, digest, seq, isDefault]
+      required: [appId, surface, digest, seq, isDefault, effective, off]
       properties:
         appId: { type: string }
         surface: { $ref: "#/components/schemas/Surface" }
+        effective:
+          $ref: "#/components/schemas/Surface"
+          description: Read-only. The switches a run of this App gets before any run narrowing, after the show rules.
+        off:
+          type: array
+          description: Read-only. Each switch that is off for this App's runs, in switch order, with a plain reason.
+          items:
+            type: object
+            required: [switch, reason]
+            properties:
+              switch: { type: string, enum: [ask_user, ask_person, delegate, make, memory] }
+              reason: { type: string }
         digest: { type: string, description: "`sha256:<hex>` of the canonical switches." }
         seq: { type: integer, description: 0 when nothing is set. }
         isDefault: { type: boolean }

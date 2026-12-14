@@ -1,0 +1,23 @@
+id: the-app-switches-answer-shows-what-runs-get
+title: The App switches answer shows the switches runs really get and why each one is off
+description: >
+  A new shared App reads as answer only, and the answer lists each off switch with a plain reason.
+  The owner sets the agent preset: the record keeps make on, but the effective switches have make
+  off because a shared App can't show pages yet. Taking asks out of the show list turns ask_user
+  off with its own reason. The App's own key reads the same effective switches.
+tags: [apps]
+needs: process
+given:
+  - org-publisher
+  - agent-plain
+  - shared-app
+when:
+  - identity-request: { as: org-publisher, credential: key, method: get, path: "/v1/apps/{{app:shared-app}}/surface", status: 200, fields: { surface.make: false, effective.preset: answer, effective.make: false, off.0.switch: ask_user, off.0.reason: "set off in this App", off.1.switch: ask_person, off.2.switch: delegate, off.3.switch: make, off.3.reason: "a shared App can't show pages yet", off.4.switch: memory, off.4.reason: "set off in this App", off.5: { absent: true } } }
+  - identity-request: { as: org-publisher, credential: key, method: put, path: "/v1/apps/{{app:shared-app}}/surface", status: 200, body: { preset: agent }, fields: { surface.make: true, effective.make: false, effective.ask_user: true, effective.delegate: true, off.0.switch: make, off.0.reason: "a shared App can't show pages yet", off.1: { absent: true } } }
+  - identity-request: { as: org-publisher, credential: key, method: put, path: "/v1/apps/{{app:shared-app}}/surface", status: 200, body: { show: [markdown] }, fields: { surface.ask_user: true, effective.ask_user: false, off.0.switch: ask_user, off.0.reason: "the App's show list has no asks", off.1.switch: make } }
+then:
+  - identity-request: { as: shared-app, credential: app-key, method: get, path: "/v1/apps/{{app:shared-app}}/surface", status: 200, fields: { surface.ask_user: true, effective.ask_user: false, effective.make: false, off.0.switch: ask_user, off.1.switch: make, off.2: { absent: true } } }
+guards:
+  - vam:crates/vam-orchestrator/src/api/apps.rs
+  - vam:crates/vam-orchestrator/src/app_surface.rs
+status: active
