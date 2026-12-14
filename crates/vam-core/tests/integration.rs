@@ -615,20 +615,30 @@ async fn guest_on_the_pinned_kernel_applies_tool_folder_rules() {
     // /var/tmp is world-writable too, but sits on the read-only root drive, so a refusal
     // there would prove nothing about Landlock.
     let out = g
-        .sh("stat -c 'HOME_MODE=%a %U' /home/guest; \
-             (echo x > /home/guest/outside.txt) 2>&1; echo HOME_RC=$?; \
-             (echo x > /tmp/inside.txt) 2>&1; echo TMP_RC=$?; cat /tmp/inside.txt")
+        .sh("stat -c 'HOME_MODE=%a %U' /home/guest; python3 -c \"
+import errno
+for name, path in (('HOME', '/home/guest/outside.txt'), ('TMP', '/tmp/inside.txt')):
+    try:
+        open(path, 'w').write('x')
+        print(name + '_WRITE=ok')
+    except OSError as e:
+        print(name + '_WRITE=' + errno.errorcode.get(e.errno, str(e.errno)))
+\"")
         .await;
     println!("{out}");
     assert!(
         out.contains(" guest"),
         "/home/guest is owned by the tool user: {out}"
     );
+    // The folder is the tool user's own (mode 755), so only Landlock gives EACCES here.
     assert!(
-        out.contains("HOME_RC=1") && out.contains("Permission denied"),
+        out.contains("HOME_WRITE=EACCES"),
         "a write outside the read-write set must be refused: {out}"
     );
-    assert!(out.contains("TMP_RC=0"), "a write in /tmp must work: {out}");
+    assert!(
+        out.contains("TMP_WRITE=ok"),
+        "a write in /tmp must work: {out}"
+    );
 
     g.shutdown();
 }
