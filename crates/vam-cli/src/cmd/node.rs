@@ -585,7 +585,7 @@ pub fn gap_note_lines(body: &str) -> Vec<String> {
             "runs={} agents={} last-seen={}",
             count(&r["runs"]),
             count(&r["agents"]),
-            r["lastSeen"].as_str().unwrap_or("?")
+            plain_text(r["lastSeen"].as_str().unwrap_or("?"))
         )
     };
     let mut lines: Vec<String> = host
@@ -594,9 +594,9 @@ pub fn gap_note_lines(body: &str) -> Vec<String> {
             format!(
                 "{} {}",
                 gap_sentence(
-                    r["kind"].as_str().unwrap_or(""),
-                    r["reason"].as_str().unwrap_or(""),
-                    r["subject"].as_str().unwrap_or("")
+                    &plain_text(r["kind"].as_str().unwrap_or("")),
+                    &plain_text(r["reason"].as_str().unwrap_or("")),
+                    &plain_text(r["subject"].as_str().unwrap_or(""))
                 ),
                 tail(r)
             )
@@ -618,8 +618,8 @@ pub fn gap_note_lines(body: &str) -> Vec<String> {
         "total runs={} notes={} ({} to {})",
         count(&t["runs"]),
         count(&t["notes"]),
-        v["from"].as_str().unwrap_or("?"),
-        v["to"].as_str().unwrap_or("?")
+        plain_text(v["from"].as_str().unwrap_or("?")),
+        plain_text(v["to"].as_str().unwrap_or("?"))
     ));
     lines
 }
@@ -983,6 +983,17 @@ mod tests {
             super::gap_note_lines("{}"),
             ["total runs=0 notes=0 (? to ?)"]
         );
+    }
+
+    #[test]
+    fn host_rows_print_as_plain_text() {
+        let body = "{\"from\":\"2026-11-11\",\"to\":\"2026-12-10\",\"rows\":[{\"kind\":\"denial\",\"reason\":\"EGRESS_RULE\",\"subject\":\"exa\\u001b[31mmple.com\\r\",\"runs\":1,\"agents\":1,\"lastSeen\":\"2026-12-09T14:02:00Z\\u0007\"}],\"totals\":{\"runs\":\"1\",\"notes\":\"1\"}}";
+        let lines = super::gap_note_lines(body);
+        assert_eq!(
+            lines[0],
+            "refused the site exa[31mmple.com runs=1 agents=1 last-seen=2026-12-09T14:02:00Z"
+        );
+        assert!(lines.iter().all(|l| !l.chars().any(char::is_control)));
     }
 
     #[test]

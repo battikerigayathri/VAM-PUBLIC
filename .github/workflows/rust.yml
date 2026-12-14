@@ -272,7 +272,7 @@ jobs:
     needs: changes
     if: ${{ !inputs.lane_only && github.event.pull_request.draft != true && needs.changes.outputs.scenarios != '' }}
     # The build (~1-2 min with the cache) plus the smoke budget below, plus the artifact upload.
-    timeout-minutes: 65
+    timeout-minutes: 85
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -308,8 +308,10 @@ jobs:
             # unchanged. By 2026-12 the set was 321 scenarios at ~24.6 min on main, and two #303
             # runs were cut at 25m with 4 and 11 scenarios left, so the budget went to 40m. By
             # 2026-12-10 the set was 468 scenarios, and two VAM #403 runs were cut at 40m with 20 and
-            # 13 left, so the budget is now 55m (job timeout 65m).
-            scripts/e2e/run.sh --smoke --budget 55m --out "$RUNNER_TEMP/e2e"
+            # 13 left, so the budget went to 55m. By 2026-12-14 the set was 574 scenarios at 49-55 min
+            # on main, and a VAM #475 run was cut at 55m with 8 left, so the budget is now 75m (job
+            # timeout 85m).
+            scripts/e2e/run.sh --smoke --budget 75m --out "$RUNNER_TEMP/e2e"
           else
             scripts/e2e/run.sh --scenarios "$SCENARIOS" --out "$RUNNER_TEMP/e2e"
           fi
@@ -665,9 +667,9 @@ jobs:
             done
             echo
             echo "turn commits (W6b-ii):"
-            { clean | grep -a 'turn commit snapshot:' || true; } | sed -E 's/.*turn commit snapshot: /    snapshot: /' | head -n 20
-            { grep -ah 'turn commit: sync_ms' /tmp/vam-fc-vm-*.stdout* 2>/dev/null || true; } | tr -d '\r' | sed -E 's/.*turn commit: /    freeze: /' | head -n 20
-            { clean | grep -a 'stop settled:' || true; } | sed -E 's/.*stop settled: /    stop settled: /' | head -n 10
+            { clean | grep -a 'turn commit snapshot:' || true; } | sed -E 's/.*turn commit snapshot: /    snapshot: /' | head -n 20 || true
+            { grep -ah 'turn commit: sync_ms' /tmp/vam-fc-vm-*.stdout* 2>/dev/null || true; } | tr -d '\r' | sed -E 's/.*turn commit: /    freeze: /' | head -n 20 || true
+            { clean | grep -a 'stop settled:' || true; } | sed -E 's/.*stop settled: /    stop settled: /' | head -n 10 || true
             { grep -h 'turn_commit_cost:' "$RUNNER_TEMP"/vmlogs/turn-commit-cost.log 2>/dev/null || true; } | sed 's/^/    probe: /'
             echo
             echo "scenarios (microVM):"
