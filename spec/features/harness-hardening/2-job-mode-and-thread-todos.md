@@ -141,11 +141,11 @@ Status: pending
   with step 1 back to `pending` and step 2 `completed` (as real models do). A mock rule answers
   "rerun" to any "Do step 1 only" request whose plan already shows step 2 completed; the results
   message rule answers "All steps done." only when that message holds "Step 1 already done; not run
-  again.". Then: the run succeeds, the thread has "All steps done." and no "rerun", and the receipt
-  shows `review.jobCalls: 3`.
+  again.". Then: the run succeeds, the thread has the note and "All steps done.", and the receipt
+  shows `review.jobCalls: 2` (one call per step; a rerun would add calls).
 - `each-thread-starts-with-its-own-todo-list`: in one Space, thread A writes a plan with
-  `alpha-chore` (its id remembered for later, with the runner's existing capture step or a small
-  runner addition declared in the wave PR); then a `thread: new` run reads `.vam/agent/todos.json`
+  `alpha-chore` (its thread and Space ids remembered from `GET /v1/runs?pageSize=1` with
+  `identity-request ... remember`); then a `thread: new` run reads `.vam/agent/todos.json`
   (a mock rule after the read answers "leaked" when the result holds `alpha-chore`, else "clean");
   then thread A runs again and reads the file. Then: the new thread's reply is "clean" and thread
   A's second reply is "kept" (mock: read result holds `alpha-chore`).
@@ -156,3 +156,4 @@ Both use the mock provider (no model cost), `needs: process`.
 
 | Date | Requirement | Class | Approved by | PR | Note |
 |---|---|---|---|---|---|
+| 2026-12-14 | HH-R21, R22, R25 (scenarios) | A | coordinator | HH2 W0 | Scenario wording made exact: the reopen scenario counts 2 job calls (one per step, no write_file step), and thread A's ids are remembered from the runs list. |
