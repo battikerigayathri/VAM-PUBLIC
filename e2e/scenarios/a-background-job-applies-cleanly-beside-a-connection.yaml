@@ -20,8 +20,8 @@ when:
   - chat: { text: "e2e-step:again Say hello", agent: boss, as: member }
   - expect: { run: succeeded }
   - approve: { as: member }
-  - expect: { of: 2, run: succeeded }
-  - expect: { of: 2, gate: pending, step: background_review, fields: { approvalMessage: { contains: "Review ready: 1 file changed, 0 conflicts" } } }
+  - expect: { of: 1, run: succeeded }
+  - expect: { of: 1, gate: pending, step: background_review, fields: { approvalMessage: { contains: "Review ready: 1 file changed, 0 conflicts" } } }
   - approve: { gate: background_review, as: member }
 then:
   - expect: { of: 0, event: background.applied }
