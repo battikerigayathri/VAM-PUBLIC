@@ -681,6 +681,16 @@ pub async fn execute_tool_subprocess_with_token(
     // command (fail closed).
     #[cfg(target_os = "linux")]
     let host_link_filter = crate::seccomp::supported().then(crate::seccomp::HostLinkFilter::new);
+    // In the VM guest a command that cannot get its folder rules is not started. Decided before
+    // the fork: the closure below must not allocate or read env.
+    #[cfg(target_os = "linux")]
+    let vm_guest = is_vm_guest(cfg!(feature = "process-guest"), unsafe { libc::getuid() });
+    #[cfg(target_os = "linux")]
+    if vm_guest && crate::landlock::probe_landlock_abi() < 1 {
+        return Err(RuntimeError::Handler(
+            FOLDER_SANDBOX_MISSING_MESSAGE.to_string(),
+        ));
+    }
     #[cfg(target_os = "linux")]
     unsafe {
         cmd.pre_exec(move || {
@@ -700,7 +710,13 @@ pub async fn execute_tool_subprocess_with_token(
 
             // In-guest Landlock LSM sandboxing (Proposal B / S4) - Fail-Closed
             match crate::landlock::apply_landlock_sandbox(&landlock_policy) {
-                Ok(_) => {} // Ok(true) = applied, Ok(false) = kernel unsupported (graceful fallback)
+                Ok(true) => {}
+                // Kernel without Landlock: process mode runs without folder rules; the VM
+                // guest does not start the command (the parent reports it).
+                Ok(false) if vm_guest => {
+                    return Err(std::io::Error::from_raw_os_error(NO_FOLDER_SANDBOX_ERRNO));
+                }
+                Ok(false) => {}
                 Err(err) => return Err(err), // Real initialization failure -> abort execution!
             }
 
@@ -726,9 +742,13 @@ pub async fn execute_tool_subprocess_with_token(
     let start_instant = std::time::Instant::now();
 
     // Spawn!
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| RuntimeError::Handler(format!("Failed to spawn child: {}", e)))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        if cfg!(target_os = "linux") && e.raw_os_error() == Some(NO_FOLDER_SANDBOX_ERRNO) {
+            RuntimeError::Handler(FOLDER_SANDBOX_MISSING_MESSAGE.to_string())
+        } else {
+            RuntimeError::Handler(format!("Failed to spawn child: {}", e))
+        }
+    })?;
     let child_id = child.id();
     let pid = child_id;
 
@@ -1247,6 +1267,26 @@ pub(crate) fn apply_rlimits(l: &ChildLimits) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The tool error for a VM-guest command that cannot get its folder rules (GK-R10).
+pub const FOLDER_SANDBOX_MISSING_MESSAGE: &str =
+    "the guest kernel has no folder sandbox (Landlock), so the command was not run";
+
+/// Spawn error the `pre_exec` closure raises when the VM guest has no folder sandbox; the
+/// parent turns it into [`FOLDER_SANDBOX_MISSING_MESSAGE`] (same pattern as `app_handler.rs`).
+#[cfg(target_os = "linux")]
+const NO_FOLDER_SANDBOX_ERRNO: i32 = libc::ENOSYS;
+
+/// VM mode: the default build of the runtime, running as uid 0 (it drops commands to uid 1000).
+/// Process mode and host tests run as a normal user and keep the Landlock fallback.
+pub fn is_vm_guest(process_guest: bool, uid: u32) -> bool {
+    !process_guest && uid == 0
+}
+
+/// Whether a command must be refused because the kernel has no Landlock (ABI below 1).
+pub fn folder_sandbox_missing_refuses(process_guest: bool, uid: u32, abi: i32) -> bool {
+    is_vm_guest(process_guest, uid) && abi < 1
+}
+
 /// The `RLIMIT_NPROC` to apply to a tool process, or `None` when the build must not
 /// apply one. A `process-guest` build runs the guest as a host process, where the
 /// limit counts every thread of that host UID; default and VM builds keep it.
@@ -1265,6 +1305,30 @@ fn nproc_limit(max_procs: u64) -> Option<libc::rlimit> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_vm_guest_without_landlock_refuses_the_command() {
+        // Default build, uid 0, no Landlock: refuse. A kernel with Landlock runs it.
+        assert!(super::folder_sandbox_missing_refuses(false, 0, 0));
+        assert!(super::folder_sandbox_missing_refuses(false, 0, -1));
+        assert!(!super::folder_sandbox_missing_refuses(false, 0, 1));
+        assert!(!super::folder_sandbox_missing_refuses(false, 0, 7));
+    }
+
+    #[test]
+    fn the_refusal_text_names_the_folder_sandbox() {
+        assert!(super::FOLDER_SANDBOX_MISSING_MESSAGE.contains(
+            "the guest kernel has no folder sandbox (Landlock), so the command was not run"
+        ));
+    }
+
+    #[test]
+    fn process_mode_keeps_the_landlock_fallback() {
+        // Process-guest build, or a non-root runtime, with no Landlock: run without folder rules.
+        assert!(!super::folder_sandbox_missing_refuses(true, 0, 0));
+        assert!(!super::folder_sandbox_missing_refuses(true, 1000, -1));
+        assert!(!super::folder_sandbox_missing_refuses(false, 1000, 0));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn nproc_limit_is_applied_in_default_builds_and_skipped_in_process_guest() {
