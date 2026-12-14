@@ -4,7 +4,8 @@ code: HH (HH1 uses HH-R10 to R19)
 lane: harness-hardening (branch fix/harness-hardening)
 phase: HH1
 title: Reader in the node kit
-status: approved
+status: verified
+verified_at: 2026-12-14  # VAM #483 (a13ff58): CI green incl. release-build (node bundle with the reader, assemble scan, install-smoke); spec review 10/10 met after one fix
 approved_by: coordinator for Roshan (owner), under his overnight go-ahead of 2026-12-14 19:16Z
 approved_at: 2026-12-14
 design: design/harness-hardening.md (sections 1, 2 "HH1", 3 node package row, 4 `vam node init` and `build-rootfs.sh` rows, 6 old kit and PDFium rows, 7 release artifacts row, 8 HH1, 9 answer 3)
@@ -54,7 +55,7 @@ Status: met
 
 **HH-R12.** WHEN the release build workflow builds the x86_64 node bundle, THE SYSTEM SHALL build `vam-doc` as a static x86_64 musl binary in the Ubuntu `guest` job (beside `vam-runtime`, uploaded with it) and `vam-doc-render` as an x86_64 glibc binary in the AlmaLinux `node-x86_64` job, both with the `release-guest` profile as `build-rootfs.sh` builds them; run `scripts/base/fetch-pdfium.sh x86_64` (its pinned download and sha256 check) in the node job; pass all three to `package.sh`; and its "Check the bundle" step SHALL fail unless `vam-doc` is statically linked, `vam-doc-render` is an x86-64 ELF and the manifest sha256 check (which now covers `pdfium/libpdfium.so`) passes. Workflow rules stay as they are (pinned actions, `if-no-files-found: error`, short retention).
 Unproven: one `release-build` run on the wave PR (`CI: release-build=yes`), plus `scripts/release/test/workflow.test.sh`.
-Status: pending
+Status: met
 
 **HH-R13.** WHEN `vam node init` builds the base image or a curated image (`--image`) from a kit, THE SYSTEM SHALL find `vam-doc` and `vam-doc-render` the way it finds `vam-runtime` (beside `vam`, else at the bundle top) and run the kit's `build-rootfs.sh` with `VAM_DOC_PATH`, `VAM_DOC_RENDER_PATH` and `VAM_PDFIUM_DIR=<kit>/pdfium` set to absolute paths. Building from a checkout is unchanged.
 Scenario: `node-init-from-a-release-bundle-hands-the-reader-to-the-image-build` (new); regression: `node-init-from-a-release-bundle-needs-no-checkout`, `node-init-from-a-newer-bundle-keeps-the-state` (unchanged, still green)
