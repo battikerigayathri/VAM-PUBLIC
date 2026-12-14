@@ -1,0 +1,35 @@
+id: cancelling-a-queued-run-answers-200
+title: Cancelling a run that is still queued answers 200 and the run reads as cancelled
+description: >
+  An App task runs a slow command. A message queued behind it is its own run with no session yet.
+  The owner cancels that queued run: the answer is 200 with the run cancelled, the first task still
+  finishes, and the queued run never starts.
+tags: [chat, apps]
+needs: process
+given:
+  - org-publisher
+  - agent-with-shell
+  - shared-app-shell
+when:
+  - identity-request: { as: org-publisher, credential: key, method: put, path: "/v1/apps/{{app:shared-app-shell}}/surface", status: 200, body: { preset: agent } }
+  - identity-request: { as: shared-app-shell, credential: app-key, method: post, path: "/v1/apps/{{app:shared-app-shell}}/spaces", status: 201, body: { ref: c }, remember: { field: spaceId, as: sp } }
+  - chat: { text: "e2e-step:first Check the build", app: shared-app-shell, space: "{{sp}}", wait: false }
+  - expect: { event: tool.invoked, tool: run }
+  - send: { text: "e2e-step:later Then say hello", mode: queue }
+  - identity-request: { as: org-publisher, credential: key, method: get, path: /v1/runs, status: 200, remember: { field: statuses.0.runId.urn, as: q }, fields: { statuses.0.sessionId: { absent: true } } }
+  - identity-request: { as: org-publisher, credential: key, method: post, path: "/v1/runs/{{q}}/cancel", status: 200, fields: { status.state: RUN_STATE_CANCELLED } }
+then:
+  - expect: { of: 0, run: succeeded }
+  - identity-request: { as: org-publisher, credential: key, method: get, path: "/v1/runs/{{q}}", status: 200, fields: { status.state: RUN_STATE_CANCELLED } }
+guards:
+  - vam:crates/vam-orchestrator/src/api/mod.rs
+  - vam:crates/vam-orchestrator/src/catalog.rs
+mock:
+  - when: { step: first, stepStart: true }
+    reply: { toolCall: { name: run, args: { command: "sleep 8; echo checked" } } }
+  - when: { step: first }
+    reply: { text: done }
+  - when: { step: later }
+    reply: { text: "the queued run started" }
+expectFail: { step: when.6, class: product }
+status: pending
