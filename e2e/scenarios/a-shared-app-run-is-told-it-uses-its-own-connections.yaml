@@ -23,5 +23,4 @@ mock:
     reply: { text: "told about connections" }
   - when: { step: look }
     reply: { text: "not told" }
-expectFail: { step: then.1, class: product }
-status: pending
+status: active

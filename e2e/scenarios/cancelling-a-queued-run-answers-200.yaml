@@ -31,5 +31,4 @@ mock:
     reply: { text: done }
   - when: { step: later }
     reply: { text: "the queued run started" }
-expectFail: { step: when.6, class: product }
-status: pending
+status: active

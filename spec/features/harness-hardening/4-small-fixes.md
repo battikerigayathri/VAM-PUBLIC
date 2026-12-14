@@ -44,35 +44,35 @@ is off. A shared App's model gets plain words for pages and for tools the App ha
 ## Requirements
 
 **HH-R40** WHEN the owner cancels a run that has no session yet (queued or pending, `runs.session_id` empty or null) THE SYSTEM SHALL answer 200 with the run status in state `CANCELLED`, release its reservation, issue its receipt, and stop nothing else; a run with a session SHALL be cancelled as today.
-Proves: cancelling-a-queued-run-answers-200; Unproven (unit test: catalog `get_run_session_id` reads a null and an empty session id as none)
+Proves: cancelling-a-queued-run-answers-200; Unproven (unit test: catalog `a_run_with_no_session_yet_reads_as_none`)
 Contract: existing cancel route, shape unchanged
-Status: pending
+Status: met
 
 **HH-R41** WHEN a judge reply is cut off (after one optional code fence, it opens a JSON object that ends before it closes) THE SYSTEM SHALL read it as `fail` with the single reason `the review was cut off`, in the guest loop and in vamd's own reading for the receipt alike; so a first cut-off sends work back once (JA-R26) and a last one leaves `review.judge_verdict` as `fail`, never `error`. Any other unreadable reply stays `error` (JA-R25, JA-R27).
-Proves: a-cut-off-judge-reply-sends-work-back-once; Unproven (unit test: `judge_advisor.rs` parser reads a cut-off object, a cut-off fenced object, plain text and a closed bad object)
-Status: pending
+Proves: a-cut-off-judge-reply-sends-work-back-once; Unproven (unit tests: `judge_advisor.rs` `a_cut_off_reply_is_not_passed`; broker.rs `a_cut_off_judge_reply_reads_as_fail`)
+Status: met
 
 **HH-R42** WHEN the broker serves a `LANE_JUDGE` request THE SYSTEM SHALL cap its output at 1024 tokens (was 512); the per-task and per-run judge caps stay 2 and 6.
-Proves: Unproven (unit test: broker judge request carries `max_completion_tokens` 1024; mocks ignore the cap, so a scenario cannot see it)
-Status: pending
+Proves: Unproven (unit test: `judge_advisor.rs` `a_cut_off_reply_is_not_passed` asserts `JUDGE_MAX_TOKENS` is 1024; the broker sets the judge's `max_completion_tokens` from that constant; mocks ignore the cap, so a scenario cannot see it)
+Status: met
 
 **HH-R43** WHEN the owner, an org admin or the App's own key reads (`GET`) or sets (`PUT`) a shared App's switches THE SYSTEM SHALL add to the answer `effective`: the switches a run of this App gets before any run narrowing, that is the stored record (or the answer preset) after the show rules of AS-R22, in the same shape as `surface`. Every existing field stays as it is.
-Proves: the-app-switches-answer-shows-what-runs-get
+Proves: the-app-switches-answer-shows-what-runs-get; Unproven (unit test: `app_surface.rs` `the_answer_shows_effective_switches_and_why_each_is_off`)
 Contract: openapi.yaml `/v1/apps/{id}/surface` GET and PUT answers
-Status: pending
+Status: met
 
 **HH-R44** WHEN such an answer is built THE SYSTEM SHALL add `off`: a list of `{switch, reason}`, in switch order, one for each of `ask_user`, `ask_person`, `delegate`, `make` that is off in `effective`, and for `memory` when it is `off`. The reason is `a shared App can't show pages yet` for `make`; `the App's show list has no asks` for `ask_user` when the record has it on; otherwise `set off in this App`.
-Proves: the-app-switches-answer-shows-what-runs-get
+Proves: the-app-switches-answer-shows-what-runs-get; Unproven (unit test: `app_surface.rs` `the_answer_shows_effective_switches_and_why_each_is_off`)
 Contract: openapi.yaml `/v1/apps/{id}/surface` GET and PUT answers
-Status: pending
+Status: met
 
 **HH-R45** WHEN a shared-App call to `page_publish` is denied by the `make` switch THE SYSTEM SHALL answer the model with `a shared App can't show pages yet; answer in text` in place of the general switch text; every other switch keeps the AS-R27 text.
-Proves: Unproven (unit test: `app_surface.rs` `each_switch_yields_its_forbid` checks the make reason; `page_publish` is not offered to a shared App's model, so a scenario cannot call it)
-Status: pending
+Proves: Unproven (unit test: `app_surface.rs` `a_make_denial_says_pages_are_not_shown_yet`; `page_publish` is not offered to a shared App's model, so a scenario cannot call it)
+Status: met
 
 **HH-R46** WHEN a shared-App run starts THE SYSTEM SHALL add to `surface_note` (AS-R30, still at most 600 bytes) the line `This App uses its own connections, not its owner's. If a tool you need is not in your list, say that this App has no connection for it.`
 Proves: a-shared-app-run-is-told-it-uses-its-own-connections; Unproven (unit test: `surface_note_follows_the_switches` also checks the 600-byte bound with every line on)
-Status: pending
+Status: met
 
 ## Notes for the build
 

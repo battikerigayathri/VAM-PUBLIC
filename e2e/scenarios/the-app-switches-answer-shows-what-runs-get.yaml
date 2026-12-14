@@ -20,5 +20,4 @@ then:
 guards:
   - vam:crates/vam-orchestrator/src/api/apps.rs
   - vam:crates/vam-orchestrator/src/app_surface.rs
-expectFail: { step: when.0, class: product }
-status: pending
+status: active

@@ -2466,14 +2466,17 @@ impl SqliteWorkflowStore {
             .connection
             .lock()
             .map_err(|_| OrchestratorError::StorageUnavailable)?;
-        connection
+        // A run with no session yet (queued or pending) has a null or empty `session_id`:
+        // that is "no session", never an error (HH-R40).
+        let session: Option<Option<String>> = connection
             .query_row(
                 "SELECT session_id FROM runs WHERE run_id = ?1",
                 [run_id],
                 |row| row.get(0),
             )
             .optional()
-            .map_err(OrchestratorError::Database)
+            .map_err(OrchestratorError::Database)?;
+        Ok(session.flatten().filter(|s| !s.is_empty()))
     }
 
     pub fn find_run_id_for_session(
@@ -3802,5 +3805,22 @@ permit (
         store.set_display_name("u7", None).unwrap();
         store.attach_agent_owners(&mut records).unwrap();
         assert_eq!(records[0].owner.as_ref().unwrap().label, "pub");
+    }
+
+    #[test]
+    fn a_run_with_no_session_yet_reads_as_none() {
+        // HH-R40: a queued run's null or empty session id is "no session", not an error.
+        let store = SqliteWorkflowStore::in_memory().unwrap();
+        let id = "urn:vam:run:local.vam.dev/acme/run-hh4-queued";
+        store.create_run(&ResourceId { urn: id.into() }).unwrap();
+        assert_eq!(store.get_run_session_id(id).unwrap(), None);
+        store.set_run_session_id(id, "").unwrap();
+        assert_eq!(store.get_run_session_id(id).unwrap(), None);
+        store.set_run_session_id(id, "sess-1").unwrap();
+        assert_eq!(
+            store.get_run_session_id(id).unwrap().as_deref(),
+            Some("sess-1")
+        );
+        assert_eq!(store.get_run_session_id("urn:vam:run:none").unwrap(), None);
     }
 }
