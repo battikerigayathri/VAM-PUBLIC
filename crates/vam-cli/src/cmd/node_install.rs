@@ -300,13 +300,49 @@ impl Kit {
             .ok_or_else(|| anyhow!("no vam-runtime beside vam or at the top of the bundle"))
     }
 
-    /// Keys the base to the kit manifest and the runtime, so the same bundle is `unchanged`.
-    fn stamp(&self, runtime_sha: &str) -> String {
+    /// The document reader the bundle ships (harness-hardening HH-R13, R14): `vam-doc` and
+    /// `vam-doc-render` found like `vam-runtime`, and `pdfium/libpdfium.so` in the kit. A bundle
+    /// from before rc.8 has none of them; it must not build an image that reads documents as
+    /// binary files.
+    fn reader(&self, exe: Option<&Path>) -> Result<Reader> {
+        let find = |name: &str| -> Result<PathBuf> {
+            let beside = exe.and_then(|e| e.parent()).map(|d| d.join(name));
+            let top = self.dir.join("../../..").join(name);
+            [beside, Some(top)]
+                .into_iter()
+                .flatten()
+                .find(|p| p.is_file())
+                .ok_or_else(|| {
+                    no_reader(&format!("{name} (beside vam or at the top of the bundle)"))
+                })
+        };
+        let doc = find("vam-doc")?;
+        let render = find("vam-doc-render")?;
+        let pdfium = self.dir.join("pdfium");
+        if !pdfium.join("libpdfium.so").is_file() {
+            return Err(no_reader(
+                &pdfium.join("libpdfium.so").display().to_string(),
+            ));
+        }
+        Ok(Reader {
+            doc,
+            render,
+            pdfium,
+        })
+    }
+
+    /// Keys the base to the kit manifest, the runtime and the reader, so the same bundle is
+    /// `unchanged` and a new runtime or reader rebuilds it (HH-R16).
+    fn stamp(&self, runtime_sha: &str, reader: &ReaderShas) -> String {
         let mut h = Sha256::new();
         h.update(b"kit\n");
         h.update(self.manifest_sha.as_bytes());
         h.update(b"\n");
         h.update(runtime_sha.as_bytes());
+        h.update(b"\nreader\n");
+        h.update(reader.doc.as_bytes());
+        h.update(b"\n");
+        h.update(reader.render.as_bytes());
         format!(
             "kit:{}",
             h.finalize()
@@ -315,6 +351,42 @@ impl Kit {
                 .collect::<String>()
         )
     }
+}
+
+/// The reader files of a kit (see `Kit::reader`).
+struct Reader {
+    doc: PathBuf,
+    render: PathBuf,
+    pdfium: PathBuf,
+}
+
+/// The sha256 of the two reader binaries, part of the kit stamp.
+struct ReaderShas {
+    doc: String,
+    render: String,
+}
+
+impl Reader {
+    fn shas(&self) -> Result<ReaderShas> {
+        Ok(ReaderShas {
+            doc: sha256_path(&self.doc)?,
+            render: sha256_path(&self.render)?,
+        })
+    }
+
+    /// Hands the reader to the kit's `build-rootfs.sh` (absolute paths).
+    fn pass_to(&self, cmd: &mut Command) {
+        let abs = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        cmd.env("VAM_DOC_PATH", abs(&self.doc))
+            .env("VAM_DOC_RENDER_PATH", abs(&self.render))
+            .env("VAM_PDFIUM_DIR", abs(&self.pdfium));
+    }
+}
+
+fn no_reader(missing: &str) -> anyhow::Error {
+    anyhow!(
+        "this kit has no document reader: {missing} is missing; get a node bundle of 0.1.0-rc.8 or later"
+    )
 }
 
 /// The `--check` line for the kit, or `None` when no kit is in play.
@@ -326,7 +398,10 @@ pub(crate) fn kit_line(explicit: Option<&Path>) -> Option<Line> {
     let fix = "re-extract the node bundle; do not edit the files under share/vam/base";
     Some(match Kit::load(&dir) {
         Err(e) => node_init::problem("kit", node_init::Status::Wrong, format!("{e:#}"), fix),
-        Ok(k) => match k.runtime(exe.as_deref()) {
+        Ok(k) => match k
+            .runtime(exe.as_deref())
+            .and_then(|_| k.reader(exe.as_deref()))
+        {
             Err(e) => node_init::problem("kit", node_init::Status::Missing, format!("{e:#}"), fix),
             Ok(_) => node_init::good(
                 "kit",
@@ -530,7 +605,8 @@ async fn step_base(root: &Path, o: &Options) -> Result<()> {
     if let Source::Kit(dir) = &source {
         let kit = Kit::load(dir)?;
         let runtime = kit.runtime(exe.as_deref())?;
-        let want = kit.stamp(&sha256_path(&runtime)?);
+        let reader = kit.reader(exe.as_deref())?;
+        let want = kit.stamp(&sha256_path(&runtime)?, &reader.shas()?);
         let stale = have_stamp.as_deref().is_some_and(|h| h.trim() != want);
         if built && !stale {
             unchanged("base", "the base image matches the kit");
@@ -538,7 +614,9 @@ async fn step_base(root: &Path, o: &Options) -> Result<()> {
         }
         println!("building the base image from the kit (this takes a while) ...");
         let abs = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-        let status = Command::new("bash")
+        let mut cmd = Command::new("bash");
+        reader.pass_to(&mut cmd);
+        let status = cmd
             .arg(abs(&kit.dir).join("build-rootfs.sh"))
             .arg("--runtime")
             .arg(abs(&runtime))
@@ -900,18 +978,19 @@ fn step_images(root: &Path, o: &Options) -> Result<()> {
         exe.as_deref(),
     );
     let abs = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    let (builder_dir, pins, stamp_base, runtime, from_kit) = match &source {
+    let (builder_dir, pins, stamp_base, runtime, reader) = match &source {
         Source::Kit(dir) => {
             let kit = Kit::load(dir)?;
             let runtime = kit.runtime(exe.as_deref())?;
-            let stamp = kit.stamp(&sha256_path(&runtime)?);
-            (kit.dir.clone(), kit.dir.join("pins"), stamp, Some(runtime), true)
+            let reader = kit.reader(exe.as_deref())?;
+            let stamp = kit.stamp(&sha256_path(&runtime)?, &reader.shas()?);
+            (kit.dir.clone(), kit.dir.join("pins"), stamp, Some(runtime), Some(reader))
         }
         Source::Checkout(c) => {
             if root != Path::new("/") {
                 bail!("refusing to build images from a checkout under --root: pass --kit DIR");
             }
-            (c.clone(), c.join("scripts/base/pins"), build_stamp(c), None, false)
+            (c.clone(), c.join("scripts/base/pins"), build_stamp(c), None, None)
         }
         Source::None => bail!(
             "images need a recipe to build from: run from a node bundle, pass --kit DIR or pass --checkout DIR"
@@ -934,7 +1013,8 @@ fn step_images(root: &Path, o: &Options) -> Result<()> {
         std::fs::create_dir_all(&dir)?;
         println!("building {} (this takes a while) ...", image.name());
         let mut cmd = Command::new("bash");
-        if from_kit {
+        if let Some(reader) = &reader {
+            reader.pass_to(&mut cmd);
             cmd.arg(abs(&builder_dir).join("build-rootfs.sh"));
         } else {
             cmd.arg("scripts/build-rootfs.sh");
@@ -1280,12 +1360,73 @@ esac\n",
     fn the_kit_stamp_follows_the_manifest_and_the_runtime() {
         let t = tempfile::tempdir().unwrap();
         let kit = Kit::load(&make_kit(t.path(), "a")).unwrap();
-        assert_eq!(kit.stamp("r1"), kit.stamp("r1"));
-        assert_ne!(kit.stamp("r1"), kit.stamp("r2"));
+        let r = shas("d", "r");
+        assert_eq!(kit.stamp("r1", &r), kit.stamp("r1", &r));
+        assert_ne!(kit.stamp("r1", &r), kit.stamp("r2", &r));
         let t2 = tempfile::tempdir().unwrap();
         let other = Kit::load(&make_kit(t2.path(), "b")).unwrap();
-        assert_ne!(kit.stamp("r1"), other.stamp("r1"));
-        assert!(kit.stamp("r1").starts_with("kit:"));
+        assert_ne!(kit.stamp("r1", &r), other.stamp("r1", &r));
+        assert!(kit.stamp("r1", &r).starts_with("kit:"));
+    }
+
+    fn shas(doc: &str, render: &str) -> ReaderShas {
+        ReaderShas {
+            doc: doc.into(),
+            render: render.into(),
+        }
+    }
+
+    #[test]
+    fn kit_stamp_changes_with_the_reader() {
+        let t = tempfile::tempdir().unwrap();
+        let kit = Kit::load(&make_kit(t.path(), "a")).unwrap();
+        let base = kit.stamp("r1", &shas("d1", "x1"));
+        assert_ne!(base, kit.stamp("r1", &shas("d2", "x1")));
+        assert_ne!(base, kit.stamp("r1", &shas("d1", "x2")));
+        assert_eq!(base, kit.stamp("r1", &shas("d1", "x1")));
+    }
+
+    #[test]
+    fn a_changed_pdfium_fails_the_kit() {
+        let t = tempfile::tempdir().unwrap();
+        let kit = t.path().join("share/vam/base");
+        std::fs::create_dir_all(kit.join("pdfium")).unwrap();
+        std::fs::write(kit.join("build-rootfs.sh"), "a").unwrap();
+        std::fs::write(kit.join("pdfium/libpdfium.so"), "pdfium").unwrap();
+        let m = format!(
+            "{{\"name\":\"vam/base:2\",\"version\":\"t\",\"files\":{{\"build-rootfs.sh\":\"{}\",\"pdfium/libpdfium.so\":\"{}\"}}}}",
+            sha256_bytes(b"a"),
+            sha256_bytes(b"pdfium")
+        );
+        std::fs::write(kit.join("manifest.json"), m).unwrap();
+        assert_eq!(Kit::load(&kit).unwrap().files, 2);
+        std::fs::write(kit.join("pdfium/libpdfium.so"), "changed").unwrap();
+        let e = format!("{:#}", Kit::load(&kit).err().unwrap());
+        assert!(
+            e.contains("pdfium/libpdfium.so") && e.contains("does not match its manifest"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_kit_without_the_reader_says_so() {
+        let t = tempfile::tempdir().unwrap();
+        let kit = Kit::load(&make_kit(t.path(), "a")).unwrap();
+        let e = format!("{:#}", kit.reader(None).err().unwrap());
+        assert!(
+            e.contains("this kit has no document reader")
+                && e.contains("vam-doc")
+                && e.contains("0.1.0-rc.8"),
+            "{e}"
+        );
+        for f in ["vam-doc", "vam-doc-render"] {
+            std::fs::write(t.path().join(f), "x").unwrap();
+        }
+        let e = format!("{:#}", kit.reader(None).err().unwrap());
+        assert!(e.contains("libpdfium.so"), "{e}");
+        std::fs::create_dir_all(t.path().join("share/vam/base/pdfium")).unwrap();
+        std::fs::write(t.path().join("share/vam/base/pdfium/libpdfium.so"), "p").unwrap();
+        assert!(kit.reader(None).is_ok());
     }
 
     #[test]

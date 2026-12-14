@@ -38,4 +38,4 @@ when:
         - "done base"
 guards:
   - vam:crates/vam-cli/src/cmd/node_install.rs
-status: pending
+status: active

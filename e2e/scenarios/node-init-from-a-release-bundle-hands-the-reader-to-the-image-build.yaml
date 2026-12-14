@@ -27,4 +27,4 @@ when:
           contains: "\"vam_doc\": \"b9c13581e17e0abf593824613b4ffd7cfdc3990269c4334b5b6dab026d225fa3\", \"vam_doc_render\": \"ffd3c942f57f6e4b516a7ee2ff5da796505d9c330401f37ecba612ee85ecf5e5\", \"libpdfium\": \"5f187b6e6c147caf57e3cb76e07ea540e0842a6cec857d2a2a29cf799da817ae\""
 guards:
   - vam:crates/vam-cli/src/cmd/node_install.rs
-status: pending
+status: active
