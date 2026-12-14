@@ -60,7 +60,7 @@ None. No route is added or changed.
 of step ids it has finished (a step completed or canceled on the todo list, as LV-R23 reads it),
 adding the current step's id each time it moves on from a finished step.
 Proves: Unproven (unit test: vam-runtime::job_mode::tests::finished_steps_are_remembered)
-Status: pending
+Status: met
 
 **HH-R21** WHEN job mode picks the next step THE SYSTEM SHALL take the first open own step (as
 LV-R21 defines open and own) whose id is not in the finished set and is not the current step, so a
@@ -68,7 +68,7 @@ step the model wrote back as `pending` or `in_progress` after the host finished 
 again; WHEN no such step is left it SHALL go back to the main transcript with the step results as
 LV-R23 says.
 Proves: a-step-the-model-reopens-is-not-run-again
-Status: pending
+Status: met
 
 **HH-R22** WHEN job mode skips at least one step the model reopened THE SYSTEM SHALL tell the
 model once, in the next message the loop builds (appended to the next step's opening, or to the
@@ -76,21 +76,21 @@ results message when no step is left),
 with the line "Step <ids> already done; not run again." listing the skipped ids in plan order, and
 SHALL not repeat that line for the same ids later in the same job.
 Proves: a-step-the-model-reopens-is-not-run-again; Unproven (unit test: vam-runtime::job_mode::tests::reopened_steps_get_one_note)
-Status: pending
+Status: met
 
 **HH-R23** WHEN a job has finished 20 steps and an open own step not in the finished set is still
 left THE SYSTEM SHALL end job mode and go back to the main transcript with the results message,
 whose last line before "Go on with the task." reads "Job mode ran its 20-step limit; the rest is
 for the main thread."
 Proves: Unproven (unit test: vam-runtime::job_mode::tests::a_job_stops_after_twenty_steps)
-Status: pending
+Status: met
 
 **HH-R24** WHEN the loop decides whether to enter job mode or picks a job step THE SYSTEM SHALL keep
 LV-R21's meaning of "open" and "own" (pending or in progress, no assignee or `self`); the finished
 set only removes steps from that list and never adds one (a regression guard: the two LV3
 scenarios stay green unchanged).
 Proves: a-long-plan-runs-step-by-step-in-job-mode (existing, must stay green); a-job-step-that-fails-twice-falls-back (existing, must stay green)
-Status: pending
+Status: met
 
 ### Per-thread todo file
 
