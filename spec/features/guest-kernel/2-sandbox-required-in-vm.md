@@ -45,7 +45,7 @@ Status: pending
 Unproven: hermetic unit test `process_mode_keeps_the_landlock_fallback` (decision for `process-guest` or non-root with ABI 0 is run); the existing process-mode scenarios that run `run` still pass in the smoke set
 Status: pending
 
-**GK-R12.** WHEN the agent runs a shell command in a microVM guest, THE SYSTEM SHALL run it as uid 1000, with no `VAM_` variable from the runtime's environment, able to write in its workspace and `/tmp`, and refused a write to `/home/guest` (the tool user's own folder, outside the read-write set).
+**GK-R12.** WHEN the agent runs a shell command in a microVM guest, THE SYSTEM SHALL run it as uid 1000, with no `VAM_` variable from the runtime's own environment (only `VAM_EGRESS_ENDPOINT`, which the runtime sets for the command, is allowed), able to write in its workspace and `/tmp`, and refused a write to `/home/guest` (the tool user's own folder, outside the read-write set; the scenario shows its owner).
 Scenario: `a-shell-command-cannot-write-outside-its-folders` (new, `needs: firecracker`, `status: active`, tokens assembled by the shell as in `guest-has-no-route-off-the-vm`)
 Status: pending
 
@@ -73,3 +73,4 @@ Taken with the recommended answer under the lane's standing approval (no new rou
 
 | date | requirement | class | approved by | PR | note |
 |---|---|---|---|---|---|
+| 2026-12-14 | GK-R12 | A | orchestrator (wording only) | wave 1 PR | `VAM_EGRESS_ENDPOINT` is set by the runtime for the command, so it is allowed; owner of `/home/guest` shown |

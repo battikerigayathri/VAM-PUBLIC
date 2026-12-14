@@ -5,7 +5,7 @@ description: >
   as root, and sees no VAM_ variable from the runtime's environment (the one variable the runtime
   sets for the command itself, the egress endpoint, is not counted). It can write in its
   workspace and in /tmp, and a write to /home/guest, the tool user's own folder outside the
-  read-write set, is refused. A process guest has no drop to uid 1000 and no folder rules on a
+  read-write set, is refused even though the tool user owns it. A process guest has no drop to uid 1000 and no folder rules on a
   kernel without Landlock, so only a microVM can show this.
 tags: [chat, permissions]
 needs: firecracker
@@ -20,6 +20,7 @@ then:
   - expect: { thread: { role: tool, contains: vam-env-none } }
   - expect: { thread: { role: tool, contains: workspace-write-ok } }
   - expect: { thread: { role: tool, contains: tmp-write-ok } }
+  - expect: { thread: { role: tool, contains: home-owner-guest } }
   - expect: { thread: { role: tool, contains: home-write-refused } }
 guards:
   - vam:crates/vam-runtime/src/exec.rs
@@ -45,5 +46,7 @@ mock:
             rm -f .gk2-probe
             if (echo x > /tmp/gk2-probe) 2>/dev/null; then echo tmp-write-"ok"; else echo tmp-write-"refused"; fi
             rm -f /tmp/gk2-probe
+            # The folder is the tool user's own, so only the folder rules can refuse the write.
+            echo home-owner-"$(stat -c %U /home/guest)"
             if (echo x > /home/guest/gk2-probe) 2>/dev/null; then echo home-write-"allowed"; else echo home-write-"refused"; fi
 status: active

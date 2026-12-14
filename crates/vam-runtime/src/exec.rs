@@ -742,8 +742,13 @@ pub async fn execute_tool_subprocess_with_token(
     let start_instant = std::time::Instant::now();
 
     // Spawn!
+    // Only the VM guest's closure raises this errno for a missing sandbox.
+    #[cfg(target_os = "linux")]
+    let sandbox_errno = vm_guest.then_some(NO_FOLDER_SANDBOX_ERRNO);
+    #[cfg(not(target_os = "linux"))]
+    let sandbox_errno: Option<i32> = None;
     let mut child = cmd.spawn().map_err(|e| {
-        if cfg!(target_os = "linux") && e.raw_os_error() == Some(NO_FOLDER_SANDBOX_ERRNO) {
+        if sandbox_errno.is_some() && e.raw_os_error() == sandbox_errno {
             RuntimeError::Handler(FOLDER_SANDBOX_MISSING_MESSAGE.to_string())
         } else {
             RuntimeError::Handler(format!("Failed to spawn child: {}", e))
