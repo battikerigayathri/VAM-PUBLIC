@@ -993,3 +993,83 @@ fn host_ticks_go_to_the_parent_run_or_the_last_writer() {
         assert_eq!(rows[0].0, expected_run, "{parent_state}");
     }
 }
+
+fn thread_scope(thread: &str) -> SeedScope {
+    SeedScope::Thread {
+        space_id: "sp_1".into(),
+        thread_id: thread.into(),
+    }
+}
+
+fn seed_items(bytes: Vec<u8>) -> Vec<Value> {
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[test]
+fn seed_is_empty_list_for_a_thread_without_steps() {
+    let store = SqliteWorkflowStore::in_memory().unwrap();
+    write(
+        &store,
+        "t1",
+        json!([{"id": "1", "content": "alpha-chore", "status": "pending"}]),
+    );
+    // Another thread of the same Space starts with nothing of t1's (HH-R25).
+    let other = todo_seed(&store, "sess-2", &thread_scope("t2")).unwrap();
+    assert!(seed_items(other).is_empty());
+    // t1 gets its own steps back, as the guest file's items.
+    let own = seed_items(todo_seed(&store, "sess-1", &thread_scope("t1")).unwrap());
+    assert_eq!(
+        own,
+        vec![json!({"id": "1", "content": "alpha-chore", "status": "pending", "assignee": "self"})]
+    );
+}
+
+#[test]
+fn seed_is_skipped_without_a_run() {
+    let store = SqliteWorkflowStore::in_memory().unwrap();
+    assert_eq!(seed_scope(&store, "sess-without-run"), SeedScope::NoRun);
+    assert_eq!(
+        todo_seed(&store, "sess-without-run", &SeedScope::NoRun),
+        None
+    );
+}
+
+#[test]
+fn seed_is_empty_list_when_the_board_cannot_be_read() {
+    let store = SqliteWorkflowStore::in_memory().unwrap();
+    assert_eq!(
+        todo_seed(&store, "s", &SeedScope::Unreadable),
+        Some(b"[]".to_vec())
+    );
+    store
+        .connection
+        .lock()
+        .unwrap()
+        .execute_batch("DROP TABLE run_plans")
+        .unwrap();
+    assert_eq!(
+        todo_seed(&store, "s", &thread_scope("t1")),
+        Some(b"[]".to_vec())
+    );
+}
+
+#[test]
+fn seeding_leaves_the_board_and_outbox_unchanged() {
+    let store = SqliteWorkflowStore::in_memory().unwrap();
+    write(
+        &store,
+        "t1",
+        json!([
+            {"id": "1", "content": "collect", "status": "completed"},
+            {"id": "2", "content": "send", "status": "blocked", "assignee": "agent:finance", "note": "waits"},
+        ]),
+    );
+    let board_before = read_board(&store, "sp_1", "t1").unwrap();
+    let outbox_before = store.read_outbox(0).unwrap().len();
+    let items = seed_items(todo_seed(&store, "s", &thread_scope("t1")).unwrap());
+    assert_eq!(items[0]["status"], "completed");
+    assert_eq!(items[1]["assignee"], "agent:finance");
+    assert_eq!(items[1]["note"], "waits");
+    assert_eq!(read_board(&store, "sp_1", "t1").unwrap(), board_before);
+    assert_eq!(store.read_outbox(0).unwrap().len(), outbox_before);
+}

@@ -163,6 +163,9 @@ pub struct DroppedEntry {
 /// The listed entries are capped; `count` is the real number.
 pub const MAX_LISTED_DROPPED: usize = 200;
 
+/// The guest todo file, relative to the drive root (HH-R25).
+pub const GUEST_TODO_REL_PATH: &str = "workspace/.vam/agent/todos.json";
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DroppedSummary {
     pub entries: Vec<DroppedEntry>,
@@ -659,6 +662,33 @@ impl WorkspaceManager {
         profile: &StorageProfile,
         seed_dir: Option<&std::path::Path>,
         catalog_skills: Option<&std::path::Path>,
+        timing: Option<&mut Vec<(&'static str, u128)>>,
+    ) -> Result<PathBuf, Drive9Error> {
+        self.materialize_seeded(
+            session_id,
+            workspace_id,
+            profile,
+            seed_dir,
+            catalog_skills,
+            None,
+            timing,
+        )
+    }
+
+    /// [`Self::materialize`], with the guest todo file the session starts with (HH-R25, HH-R27).
+    /// `todo_seed` replaces `workspace/.vam/agent/todos.json` as the commit holds it, in the
+    /// materialized tree and, when the image is a clone of a golden template, in the session
+    /// image too, so a template never carries another thread's list into this session. The
+    /// template key is unchanged. `None` leaves the committed file as it is.
+    #[allow(clippy::too_many_arguments)] // `materialize` plus one seed
+    pub fn materialize_seeded(
+        &self,
+        session_id: &str,
+        workspace_id: &str,
+        profile: &StorageProfile,
+        seed_dir: Option<&std::path::Path>,
+        catalog_skills: Option<&std::path::Path>,
+        todo_seed: Option<&[u8]>,
         mut timing: Option<&mut Vec<(&'static str, u128)>>,
     ) -> Result<PathBuf, Drive9Error> {
         // 1. Enforce single-writer lock
@@ -833,6 +863,21 @@ impl WorkspaceManager {
             .map_err(|e| e.at("materialize.seed_instruction_template", &materialized_dir))?;
         seed_plan_md_stub(&materialized_dir)
             .map_err(|e| e.at("materialize.seed_plan_stub", &materialized_dir))?;
+        let todo_path = materialized_dir.join(GUEST_TODO_REL_PATH);
+        if let Some(seed) = todo_seed {
+            if let Some(parent) = todo_path.parent() {
+                io_at(
+                    fs::create_dir_all(parent),
+                    "materialize.todo_seed_dir",
+                    parent,
+                )?;
+            }
+            io_at(
+                fs::write(&todo_path, seed),
+                "materialize.todo_seed",
+                &todo_path,
+            )?;
+        }
         record_step(&mut timing, "materialize_template_seed", t);
 
         if self.backend == Drive9Backend::Directory {
@@ -878,6 +923,13 @@ impl WorkspaceManager {
         {
             used_clone = true;
             record_step(&mut timing, "materialize_clone_image", t);
+            // The template holds the todo file of whichever session baked it (HH-R27): put this
+            // session's file back, its seed or, with none, the committed one (HH-R26).
+            if todo_seed.is_some() || todo_path.is_file() {
+                self.image_io
+                    .replace_file(&image_path, GUEST_TODO_REL_PATH, &todo_path)
+                    .map_err(|e| e.at("materialize.todo_seed_image", &image_path))?;
+            }
         }
 
         if !used_clone {
@@ -3514,6 +3566,54 @@ mod ext4_image_tests {
                 (f.path.clone(), bytes)
             })
             .collect()
+    }
+
+    fn image_cat(image: &Path, guest_path: &str) -> String {
+        let out = Command::new("debugfs")
+            .args(["-R", &format!("cat /{guest_path}")])
+            .arg(image)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    #[test]
+    fn a_cloned_golden_image_gets_this_sessions_seed() {
+        need_tools!();
+        let d = tempdir().unwrap();
+        let m = manager(d.path());
+        let alpha: &[u8] = br#"[{"id":"1","content":"alpha-chore","status":"pending"}]"#;
+        m.materialize_seeded("s1", "ws", &profile(), None, None, Some(alpha), None)
+            .unwrap();
+        m.commit_and_release("s1", "ws").unwrap();
+        // The commit keeps thread A's list and refreshes the golden template with it.
+        assert_eq!(head_files(&m, "ws")[GUEST_TODO_REL_PATH], alpha);
+
+        // Thread B: the template is cloned, then its own (empty) list replaces A's.
+        let mut steps = Vec::new();
+        m.materialize_seeded(
+            "s2",
+            "ws",
+            &profile(),
+            None,
+            None,
+            Some(b"[]"),
+            Some(&mut steps),
+        )
+        .unwrap();
+        assert!(
+            steps.iter().any(|(n, _)| *n == "materialize_clone_image"),
+            "{steps:?}"
+        );
+        let image = m.layout().session_image_path("s2");
+        assert_eq!(image_cat(&image, GUEST_TODO_REL_PATH), "[]");
+        m.commit_and_release("s2", "ws").unwrap();
+
+        // No seed (a session with no run): the committed file stays.
+        m.materialize("s3", "ws", &profile(), None, None, None)
+            .unwrap();
+        let image = m.layout().session_image_path("s3");
+        assert_eq!(image_cat(&image, GUEST_TODO_REL_PATH), "[]");
     }
 
     #[test]

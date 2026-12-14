@@ -100,13 +100,13 @@ SYSTEM SHALL write `workspace/.vam/agent/todos.json` in that drive from the boar
 `position` order with `id`, `content`, `status` (the board `state`), `assignee`, and `note` when
 the step has one. A thread with no board rows gets `[]`.
 Proves: each-thread-starts-with-its-own-todo-list
-Status: pending
+Status: met
 
 **HH-R26** WHEN the session has no run yet THE SYSTEM SHALL leave the file as the commit holds it;
 WHEN the board cannot be read THE SYSTEM SHALL still start the session, write `[]` and log one
 warning naming the session.
 Proves: Unproven (unit tests: vam-orchestrator::task_board::tests::seed_is_empty_list_for_a_thread_without_steps, seed_is_skipped_without_a_run, seed_is_empty_list_when_the_board_cannot_be_read)
-Status: pending
+Status: met
 
 **HH-R27** WHEN the session's workspace image comes from the golden image cache, or is built and
 then kept as a golden image, THE SYSTEM SHALL still give the session its own thread's seed: after
@@ -116,13 +116,13 @@ thread's list into this session (same owner and mode as a built image gives), an
 and hit rate stay as today. On the directory
 backend the seed written into the materialized tree is enough.
 Proves: each-thread-starts-with-its-own-todo-list; Unproven (unit test, skipped where mke2fs or debugfs is missing: vam-storage::workspace::tests::a_cloned_golden_image_gets_this_sessions_seed)
-Status: pending
+Status: met
 
 **HH-R28** WHEN vamd writes the seed THE SYSTEM SHALL write only the calling thread's steps, as
 data (no field read as an instruction, link or permission), and SHALL not change the board, emit a
 plan event, or count as a `todo_write` call.
 Proves: each-thread-starts-with-its-own-todo-list; Unproven (unit test: vam-orchestrator::task_board::tests::seeding_leaves_the_board_and_outbox_unchanged)
-Status: pending
+Status: met
 
 ### Records
 
@@ -157,3 +157,5 @@ Both use the mock provider (no model cost), `needs: process`.
 | Date | Requirement | Class | Approved by | PR | Note |
 |---|---|---|---|---|---|
 | 2026-12-14 | HH-R21, R22, R25 (scenarios) | A | coordinator | HH2 W0 | Scenario wording made exact: the reopen scenario counts 2 job calls (one per step, no write_file step), and thread A's ids are remembered from the runs list. |
+| 2026-12-14 | HH-R29 | A | coordinator | HH2 W2 | The seed is described where the todo file is: `docs/src/content/docs/runtime/tools.md` (todo_write and the task board), not in the job mode row of `runtime/agent.md`. |
+| 2026-12-14 | HH-R26, R27 | A | coordinator | HH2 W2 | Review details: only `todos.json` is written into a cloned image (the rest of `.vam/agent/` is the committed folder either way); a session with no run gets the committed file written back into a cloned image; a file written into an image is owned by root with the host file's mode (the guest's `todo_write` runs as root, so it can still write it). |

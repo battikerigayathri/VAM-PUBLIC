@@ -153,6 +153,20 @@ pub trait Drive9ImageIo: Send + Sync + std::fmt::Debug {
         host_dir: &Path,
         guest_prefix: &str,
     ) -> Result<(), Drive9Error>;
+
+    /// Writes `host_file` at `guest_path` inside an existing ext4 image, replacing any file
+    /// there and making its folders (HH-R27). An image IO that cannot write refuses.
+    fn replace_file(
+        &self,
+        image_path: &Path,
+        guest_path: &str,
+        host_file: &Path,
+    ) -> Result<(), Drive9Error> {
+        let _ = (image_path, guest_path, host_file);
+        Err(Drive9Error::Io(std::io::Error::other(
+            "this image IO cannot write a file into an image",
+        )))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -209,6 +223,51 @@ impl E2fsImageIo {
 }
 
 impl Drive9ImageIo for E2fsImageIo {
+    fn replace_file(
+        &self,
+        image_path: &Path,
+        guest_path: &str,
+        host_file: &Path,
+    ) -> Result<(), Drive9Error> {
+        let image = image_path.to_str().ok_or_else(|| {
+            Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "image_path is not valid UTF-8",
+            ))
+        })?;
+        let host = host_file.to_str().ok_or_else(|| {
+            Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "host file path is not valid UTF-8",
+            ))
+        })?;
+        // debugfs splits its command on white space and reads quotes: refuse such a host path.
+        if host
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\'')
+        {
+            return Err(Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "host file path has white space or quotes",
+            )));
+        }
+        let guest = guest_path.trim_matches('/');
+        if guest.is_empty()
+            || guest
+                .split('/')
+                .any(|s| s.is_empty() || s == "." || s == "..")
+        {
+            return Err(Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "bad guest path",
+            )));
+        }
+        // `rm` fails when there is no file yet; `write` refuses to overwrite one.
+        let _ = Self::run_debugfs_write(image, &format!("rm /{guest}"));
+        Self::ensure_guest_dir(image, guest.rsplit_once('/').map(|(p, _)| p).unwrap_or(""))?;
+        Self::run_debugfs_write(image, &format!("write {host} /{guest}"))
+    }
+
     fn build_image(
         &self,
         source_dir: &Path,
