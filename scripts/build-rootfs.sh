@@ -134,6 +134,8 @@ elif [ "$VAM_BASE" = standard ] && [ "$NO_DOC" != 1 ]; then
   # harness-hardening HH-R18: a standard image with no reader reads documents as binary files.
   echo "the image would have no document reader: VAM_DOC_PATH is not set (pass the kit's vam-doc, or --no-doc for a dev image without it)" >&2
   exit 2
+elif [ "$VAM_BASE" = standard ]; then
+  echo "WARNING: --no-doc: the image has no document reader (vam-doc, vam-doc-render)" >&2
 else
   echo "WARNING: --runtime without VAM_DOC_PATH: the image has no vam-doc" >&2
 fi
@@ -155,9 +157,7 @@ if [ "$VAM_BASE" = standard ]; then
   elif [ "$NO_DOC" != 1 ]; then
     echo "the image would have no document reader: VAM_DOC_RENDER_PATH is not set (pass the kit's vam-doc-render, or --no-doc for a dev image without it)" >&2
     exit 2
-  else
-    echo "WARNING: --no-doc: the image has no page renderer" >&2
-  fi
+  fi # else --no-doc: warned once above
 fi
 # PDFium comes from VAM_PDFIUM_DIR (a node kit ships it, HH-R17), read only, or is fetched by its
 # pin into a temporary directory of our own, the only one removed afterwards.

@@ -46,7 +46,8 @@ expect_fail "the runtime check still comes first" "not an ELF file" run -- --run
 
 echo "--no-doc"
 expect_fail "--no-doc builds without the reader and reaches docker" "docker stub called" run -- --runtime "$elf" --no-doc
-expect_match "it warns once about vam-doc" "WARNING: --runtime without VAM_DOC_PATH" "$T_OUT"
+expect_match "it warns that the image has no reader" "WARNING: --no-doc: the image has no document reader" "$T_OUT"
+expect_eq "it warns once" "1" "$(grep -c WARNING <<< "$T_OUT")"
 expect_nomatch "it never says the reader is missing as an error" "would have no document reader" "$T_OUT"
 
 echo "VAM_PDFIUM_DIR"
