@@ -4,7 +4,8 @@ code: HH
 lane: harness-hardening (branch fix/harness-hardening)
 phase: HH2
 title: Job mode runs each step once; each thread starts with its own todo list
-status: approved
+status: verified
+verified: 2026-12-14 (W0 #479, W1 #482, W2 #484; scenarios a-step-the-model-reopens-is-not-run-again, each-thread-starts-with-its-own-todo-list green on the lane at 2c94bdb)
 approved_by: coordinator for Roshan (overnight go-ahead, msg 2026-12-14 19:16Z), 2026-12-14 19:24Z, with the recommended golden-image answer
 design: design/harness-hardening.md (sections 2 HH2 and its two diagrams, 3 rows 1 and 2, 5 bullets 2 to 4, 6 rows 1 and 2, 7 rows 2 and 5, 8 row HH2, question 2 and 5)
 scope: https://claude.ai/artifact/PZcaSRXidVW2svVd5Zq9RE (Part 1; "Your choice" row: LV-R21 finished-step rule, approved by Roshan 2026-12-14 19:14Z)
@@ -132,7 +133,7 @@ harness-hardening scope, 2026-12-14) pointing to this spec, and state on `docs/s
 mode section) that the host keeps a finished set and a 20-step limit, and that the todo file is
 seeded from the thread's board at session start.
 Proves: Unproven (docs; checked in the spec review)
-Status: pending
+Status: met
 
 ## Scenarios (new)
 
