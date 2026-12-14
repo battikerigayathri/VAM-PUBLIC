@@ -43,5 +43,4 @@ mock:
     reply: { text: lost }
   - when: { step: back }
     reply: { toolCall: { name: read_file, args: { path: .vam/agent/todos.json } } }
-expectFail: { step: when.6, class: product }
-status: pending
+status: active

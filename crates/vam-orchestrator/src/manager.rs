@@ -2339,6 +2339,12 @@ async fn handle_create_session(
         }
     };
 
+    // The guest todo file starts as the run's own thread board (HH-R25, HH-R26).
+    let todo_seed = {
+        let scope = crate::task_board::seed_scope(&store, &session_id);
+        crate::task_board::todo_seed(&store, &session_id, &scope)
+    };
+
     let drive9_image_path =
         tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, OrchestratorError> {
             let quota = if storage_profile_id_clone2 == "default" {
@@ -2354,12 +2360,13 @@ async fn handle_create_session(
             let mut materialize_steps = Vec::new();
             let timing_sink = Some(&mut materialize_steps as &mut Vec<(&'static str, u128)>);
             let _session_dir = workspace_manager_materialize
-                .materialize(
+                .materialize_seeded(
                     &session_id_clone2,
                     &workspace_id_clone2,
                     &profile,
                     seed_dir.as_deref(),
                     catalog_skills.as_deref(),
+                    todo_seed.as_deref(),
                     timing_sink,
                 )
                 .map_err(|e| {

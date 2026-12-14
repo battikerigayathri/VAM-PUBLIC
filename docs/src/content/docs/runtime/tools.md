@@ -190,6 +190,9 @@ Proved by `an-agent-finds-a-held-back-connection-tool`, `with-tool-search-off-ev
 characters). A call replaces the whole item with the same `id`; a step the call does not name stays as it was. A
 list holds at most 50 steps.
 
+The file belongs to the thread, not the Space: when a session starts, vamd writes it from the board of the run's own
+thread (`[]` for a thread with no steps), so one thread never starts with another thread's plan.
+
 | Field | Accepts |
 |---|---|
 | `status` | `pending`, `in_progress`, `blocked`, `completed`, `canceled`. Also `done` (stored as `completed`), `todo` (`pending`) and `cancelled` (`canceled`). Any other value, `failed` included, refuses the whole call with a tool error that names the five states. |
