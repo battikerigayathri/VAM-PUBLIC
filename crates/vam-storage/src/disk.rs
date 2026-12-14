@@ -241,6 +241,16 @@ impl Drive9ImageIo for E2fsImageIo {
                 "host file path is not valid UTF-8",
             ))
         })?;
+        // debugfs splits its command on white space and reads quotes: refuse such a host path.
+        if host
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\'')
+        {
+            return Err(Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "host file path has white space or quotes",
+            )));
+        }
         let guest = guest_path.trim_matches('/');
         if guest.is_empty()
             || guest

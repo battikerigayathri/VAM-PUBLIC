@@ -923,8 +923,9 @@ impl WorkspaceManager {
         {
             used_clone = true;
             record_step(&mut timing, "materialize_clone_image", t);
-            // The template holds the todo file of whichever session baked it (HH-R27).
-            if todo_seed.is_some() {
+            // The template holds the todo file of whichever session baked it (HH-R27): put this
+            // session's file back, its seed or, with none, the committed one (HH-R26).
+            if todo_seed.is_some() || todo_path.is_file() {
                 self.image_io
                     .replace_file(&image_path, GUEST_TODO_REL_PATH, &todo_path)
                     .map_err(|e| e.at("materialize.todo_seed_image", &image_path))?;
