@@ -639,7 +639,7 @@ jobs:
             echo
             echo "| measure | value |"
             echo "|---|---|"
-            for k in HONEST_COLD_BOOT_LATENCY COLD_BOOT_TO_REGISTERED_LATENCY GUEST_RPC_PING_RTT DAEMON_E2E_REAL_BOOT_TO_RUNNING_LATENCY; do
+            for k in HONEST_COLD_BOOT_LATENCY COLD_BOOT_TO_REGISTERED_LATENCY GUEST_RPC_PING_RTT DAEMON_E2E_REAL_BOOT_TO_RUNNING_LATENCY GUEST_LANDLOCK_ABI; do
               grep -ohE "${k}[^:]*: [^ ]+" "$RUNNER_TEMP"/vmlogs/*.log 2>/dev/null | sed -E 's/^([^:]+): (.*)$/| \1 | \2 |/' || true
             done
             echo

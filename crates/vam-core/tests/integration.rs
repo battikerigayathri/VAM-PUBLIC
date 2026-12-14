@@ -406,3 +406,297 @@ async fn test_m3_rootfs_e2e_tool_execution() {
     vmm.shutdown().unwrap();
     cid_allocator.release(guest_cid);
 }
+
+/// A booted lane guest the host has registered and dialled (vsock port 52), for the tests that
+/// talk to the guest runtime on the pinned kernel.
+#[cfg(target_os = "linux")]
+struct LaneGuest {
+    vmm: FirecrackerVmm,
+    cids: CidAllocator,
+    cid: u32,
+    conn: tokio::net::UnixStream,
+    next_id: u32,
+}
+
+#[cfg(target_os = "linux")]
+impl LaneGuest {
+    /// Boots the lane's kernel and rootfs (plus a data drive when given, which the guest mounts
+    /// at `/mnt/drive9` and hands to uid 1000), waits for registration, and dials the guest.
+    async fn boot(id: &str, data_drive: Option<PathBuf>) -> Self {
+        let id = id.to_string();
+        let socket_path = PathBuf::from(format!("/tmp/vam-fc-{}.socket", id));
+        let vsock_uds_path = PathBuf::from(format!("/tmp/vam-vsock-{}.socket", id));
+        let stdout_path = PathBuf::from(format!("/tmp/vam-fc-{}.stdout", id));
+        let stderr_path = PathBuf::from(format!("/tmp/vam-fc-{}.stderr", id));
+        for p in [&socket_path, &vsock_uds_path, &stdout_path, &stderr_path] {
+            let _ = fs::remove_file(p);
+        }
+
+        let cids = CidAllocator::default();
+        let cid = cids.allocate().unwrap();
+        // The host listens on the vsock socket BEFORE the VM boots.
+        let host_listener = vam_vsock::HostListener::bind(&vsock_uds_path, 52)
+            .await
+            .unwrap();
+        let mut vmm = FirecrackerVmm::new(
+            id.clone(),
+            lane_path("VAM_FIRECRACKER_BIN"),
+            lane_path("VAM_JAILER_BIN"),
+            false,
+            cid,
+        );
+        let mut builder = MicroVmConfigBuilder::new()
+            .with_kernel(lane_path("VAM_KERNEL_PATH"))
+            .with_rootfs(lane_path("VAM_ROOTFS_PATH"));
+        if let Some(d) = data_drive {
+            builder = builder.with_data_drive(d);
+        }
+        let config = builder
+            .with_limits(2, 512)
+            .with_guest_cid(cid)
+            .with_boot_arg(&format!("instance_id={}", id))
+            .build()
+            .unwrap();
+        vmm.spawn().unwrap();
+        vmm.configure_hardware(&config, None).unwrap();
+        vmm.start_instance(None).unwrap();
+
+        let challenge_registry = vam_vsock::ChallengeRegistry::new();
+        let verifier = vam_vsock::DevChallengeOnlyVerifier;
+        let reg_future = async {
+            let stream = host_listener.accept().await.unwrap();
+            vam_vsock::handle_registration_handshake(
+                stream,
+                &id,
+                cid,
+                &challenge_registry,
+                &verifier,
+            )
+            .await
+        };
+        let reg_res = tokio::time::timeout(std::time::Duration::from_secs(10), reg_future).await;
+        if reg_res.is_err() {
+            for (title, p) in [("STDOUT", &stdout_path), ("STDERR", &stderr_path)] {
+                if let Ok(s) = fs::read_to_string(p) {
+                    println!("=== VM GUEST {title} ===\n{s}");
+                }
+            }
+        }
+        assert!(reg_res.is_ok(), "Registration timed out!");
+        reg_res.unwrap().unwrap();
+
+        let mut conn = None;
+        for _ in 0..20 {
+            if let Ok(stream) = vam_vsock::host_dial(&vsock_uds_path, 52).await {
+                conn = Some(stream);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        Self {
+            vmm,
+            cids,
+            cid,
+            conn: conn.expect("Failed to dial guest vsock Port 52"),
+            next_id: 200,
+        }
+    }
+
+    /// One request/response over the guest's control stream: the response envelope.
+    async fn rpc(&mut self, method: &str, payload: Vec<u8>) -> vam_spec::v1::VsockEnvelope {
+        use bytes::Bytes;
+        use prost::Message;
+        use vam_spec::v1::VsockEnvelope;
+        use vam_vsock::frame::{Frame, FrameType};
+
+        self.next_id += 1;
+        let env = VsockEnvelope {
+            method: method.to_string(),
+            correlation_id: self.next_id,
+            payload,
+            error: None,
+            trace_context: None,
+        };
+        let frame = Frame {
+            frame_type: FrameType::ControlGrpc,
+            correlation_id: self.next_id,
+            payload: Bytes::from(env.encode_to_vec()),
+        };
+        frame.write_to(&mut self.conn).await.unwrap();
+        let frame_in = Frame::read_from(&mut self.conn).await.unwrap();
+        assert_eq!(frame_in.frame_type, FrameType::ControlGrpc);
+        VsockEnvelope::decode(&*frame_in.payload).unwrap()
+    }
+
+    /// Runs `command` through the `sh` tool (as the guest user, with the tool folder rules) and
+    /// returns its stdout. The command should end with exit status 0.
+    async fn sh(&mut self, command: &str) -> String {
+        use prost::Message;
+        use vam_spec::v1::{ExecuteToolRequest, ExecuteToolResponse};
+
+        let arguments = prost_types::Struct {
+            fields: [(
+                "command".to_string(),
+                prost_types::Value {
+                    kind: Some(prost_types::value::Kind::StringValue(command.to_string())),
+                },
+            )]
+            .into_iter()
+            .collect(),
+        };
+        let req = ExecuteToolRequest {
+            tool_name: "sh".to_string(),
+            arguments: Some(arguments),
+            timeout: Some(prost_types::Duration {
+                seconds: 30,
+                nanos: 0,
+            }),
+            trace_context: None,
+        };
+        let env = self.rpc("ExecuteTool", req.encode_to_vec()).await;
+        assert_eq!(env.method, "ExecuteToolResponse");
+        assert!(env.error.is_none(), "ExecuteTool failed: {:?}", env.error);
+        let tr = ExecuteToolResponse::decode(&*env.payload)
+            .unwrap()
+            .result
+            .unwrap();
+        assert!(tr.error.is_none(), "tool error: {:?}", tr.error);
+        match tr
+            .output
+            .unwrap()
+            .fields
+            .get("stdout")
+            .and_then(|v| v.kind.clone())
+        {
+            Some(prost_types::value::Kind::StringValue(s)) => s,
+            other => panic!("Expected a stdout string, got {other:?}"),
+        }
+    }
+
+    fn shutdown(mut self) {
+        self.vmm.shutdown().unwrap();
+        self.cids.release(self.cid);
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs KVM: firecracker lane"]
+#[cfg(target_os = "linux")]
+async fn guest_on_the_pinned_kernel_applies_tool_folder_rules() {
+    let mut g = LaneGuest::boot("gk-landlock-tool-vm", None).await;
+
+    // The guest's Landlock ABI: landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION)
+    // is syscall 444 on x86_64 and returns the highest ABI the kernel supports (-1: none).
+    let out = g
+        .sh("python3 -c \"import ctypes; print('ABI=%d' % ctypes.CDLL(None, use_errno=True).syscall(444, None, 0, 1))\"")
+        .await;
+    let abi: i64 = out
+        .lines()
+        .find_map(|l| l.strip_prefix("ABI="))
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no ABI line in: {out}"));
+    println!("GUEST_LANDLOCK_ABI: {abi}");
+    assert!(
+        abi >= 4,
+        "the guest kernel has Landlock ABI {abi}, want 4 or more"
+    );
+
+    // /home/guest is a writable tmpfs owned by the tool's user, outside the read-write set
+    // (/work, the workspace, /tmp, /dev): only the folder rules can refuse a write there.
+    // /var/tmp is world-writable too, but sits on the read-only root drive, so a refusal
+    // there would prove nothing about Landlock.
+    let out = g
+        .sh("stat -c 'HOME_MODE=%a %U' /home/guest; \
+             (echo x > /home/guest/outside.txt) 2>&1; echo HOME_RC=$?; \
+             (echo x > /tmp/inside.txt) 2>&1; echo TMP_RC=$?; cat /tmp/inside.txt")
+        .await;
+    println!("{out}");
+    assert!(
+        out.contains(" guest"),
+        "/home/guest is owned by the tool user: {out}"
+    );
+    assert!(
+        out.contains("HOME_RC=1") && out.contains("Permission denied"),
+        "a write outside the read-write set must be refused: {out}"
+    );
+    assert!(out.contains("TMP_RC=0"), "a write in /tmp must work: {out}");
+
+    g.shutdown();
+}
+
+#[tokio::test]
+#[ignore = "needs KVM: firecracker lane"]
+#[cfg(target_os = "linux")]
+async fn guest_on_the_pinned_kernel_runs_handlers_without_network() {
+    use prost::Message;
+    use vam_spec::v1::{RunAppHandlerRequest, RunAppHandlerResponse};
+
+    // A data drive: the guest mounts it at /mnt/drive9 and creates the workspace there.
+    let scratch = tempfile::Builder::new()
+        .prefix("gk-handler")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let drive = scratch.path().join("drive9.ext4");
+    let f = fs::File::create(&drive).unwrap();
+    f.set_len(64 << 20).unwrap();
+    drop(f);
+    let mkfs = std::process::Command::new("mkfs.ext4")
+        .args(["-q", "-F"])
+        .arg(&drive)
+        .status()
+        .expect("mkfs.ext4 (e2fsprogs) is on the lane runner");
+    assert!(mkfs.success());
+
+    let mut g = LaneGuest::boot("gk-landlock-handler-vm", Some(drive)).await;
+
+    // The handler lives in the workspace: it tries a TCP connect to an outside address and
+    // reports what happened as its state.
+    let out = g
+        .sh(r#"mkdir -p /mnt/drive9/workspace/app && cat > /mnt/drive9/workspace/app/handler.py <<'PY'
+import json, socket
+try:
+    socket.create_connection(("1.1.1.1", 80), timeout=3).close()
+    result = "connected"
+except Exception as e:
+    result = "refused: " + type(e).__name__
+print(json.dumps({"ok": True, "state": {"connect": result}}))
+PY
+echo PLACED=$?"#)
+        .await;
+    assert!(out.contains("PLACED=0"), "{out}");
+
+    let req = RunAppHandlerRequest {
+        argv: ["python3", "handler.py"].map(String::from).to_vec(),
+        cwd: "/mnt/drive9/workspace/app".to_string(),
+        timeout: Some(prost_types::Duration {
+            seconds: 20,
+            nanos: 0,
+        }),
+        snapshot_path: "snapshot.json".to_string(),
+        ..Default::default()
+    };
+    let env = g.rpc("RunAppHandler", req.encode_to_vec()).await;
+    if let Some(err) = &env.error {
+        panic!(
+            "RunAppHandler was refused with code {} ({}); code 14 is machine_unavailable",
+            err.code, err.message
+        );
+    }
+    assert_eq!(env.method, "RunAppHandlerResponse");
+    let r = RunAppHandlerResponse::decode(&*env.payload).unwrap();
+    let stdout = String::from_utf8_lossy(&r.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&r.stderr_tail).to_string();
+    println!(
+        "handler exit {} stdout {stdout} stderr {stderr}",
+        r.exit_code
+    );
+    assert_eq!(r.exit_code, 0, "{stderr}");
+    assert!(r.snapshot_written, "{}", r.snapshot_error);
+    assert!(
+        stdout.contains("refused"),
+        "the handler's TCP connect must be refused: {stdout}"
+    );
+    assert!(!stdout.contains("connected"), "{stdout}");
+
+    g.shutdown();
+}
