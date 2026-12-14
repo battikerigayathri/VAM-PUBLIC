@@ -534,11 +534,20 @@ impl LaneGuest {
         use prost::Message;
         use vam_spec::v1::{ExecuteToolRequest, ExecuteToolResponse};
 
+        // The `sh` tool runs `/bin/sh -c` and appends the `args` list (exec.rs).
         let arguments = prost_types::Struct {
             fields: [(
-                "command".to_string(),
+                "args".to_string(),
                 prost_types::Value {
-                    kind: Some(prost_types::value::Kind::StringValue(command.to_string())),
+                    kind: Some(prost_types::value::Kind::ListValue(
+                        prost_types::ListValue {
+                            values: vec![prost_types::Value {
+                                kind: Some(prost_types::value::Kind::StringValue(
+                                    command.to_string(),
+                                )),
+                            }],
+                        },
+                    )),
                 },
             )]
             .into_iter()
