@@ -47,7 +47,7 @@ None. No route, event, field, tool, CLI flag or receipt change. Receipts already
 
 **GK-R1.** WHEN the lane fetches assets or `vam node init` installs a node, THE SYSTEM SHALL use the pins `KERNEL_NAME="vmlinux-6.18.65"`, `KERNEL_URL="https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/${KERNEL_NAME}"` and `KERNEL_SHA256="1fd20d8cca2c2e332e42eb5594e5765f2d05bb960ad55235667d74b990b33942"` from `scripts/assets.pins`, and SHALL refuse a downloaded kernel whose sha256 differs, writing nothing.
 Unproven: existing checks; `scripts/e2e/firecracker-assets.sh` (`sha_ok`, line 65; a mismatch exits non-zero and removes the `.part` file) on the lane, hermetic test `a_wrong_sha256_writes_nothing` (node_install.rs), and `the_pins_are_the_ones_firecracker_assets_sh_sources` (node_init.rs; extended to assert `KERNEL_NAME` is `vmlinux-6.18.65` and the URL uses the dated prefix, not `v1.15`)
-Status: pending
+Status: met
 
 **GK-R2.** WHEN the microVM lane runs, THE SYSTEM SHALL boot every guest on the 6.18.65 kernel, and no VM test or `needs: firecracker` scenario SHALL do worse than on main (a passing one stays passing; a pending one still fails at its `expectFail` step or now passes).
 Scenario: every non-retired `needs: firecracker` scenario on the lane, plus the lane's VM tests (vam-core, vamd, jailer); the wave PR lists the lane's scenario summary beside a main baseline run's
@@ -71,15 +71,15 @@ Status: pending
 
 **GK-R7.** WHEN GK1 merges into the lane, THE SYSTEM SHALL have no file outside history name `vmlinux-6.1.155` as the pin: `design/release-artifacts.md:54` names `vmlinux-6.18.65`. Wording on the Landlock fallback (`runtime/tools.md:274-275`, `architecture/isolation.md:86-89`) and the `unproven` line of `tool-process-confinement-setuid-1000-env-scrub` (`e2e/docs-features.yaml`) stay as they are for GK2.
 Unproven: docs; checked by the spec review (`grep -rn 6.1.155` outside `.cursor/workstreams/` finds only design/guest-kernel.md; `scripts/assets.pins` and `design/release-artifacts.md` change under GK-R1 and this requirement)
-Status: pending
+Status: met
 
 **GK-R8.** WHEN `vam node init` runs on a node whose kernel and recorded pin are a sha256 that is not the embedded `KERNEL_SHA256`, THE SYSTEM SHALL report the `kernel` check as wrong (naming both sha256 values and the fix `vam node init`) and the install SHALL fetch the pinned kernel; a recorded pin that is not a sha256 (test fixtures) stays "not compared".
 Unproven: approved by the owner 2026-12-14 (Note for the owner 2); hermetic tests `a_kernel_from_an_older_pin_is_wrong` (new, node_init.rs) and existing `node-init-run-twice-changes-nothing-and-shows-the-key-once`, `node-init-check-names-what-is-missing` still pass
-Status: pending
+Status: met
 
 **GK-R9.** WHEN a PR changes `scripts/assets.pins`, THE SYSTEM SHALL run the microVM lane for it (the path is in `vm_paths` of `scripts/ci/plan.sh`), with no `CI: lane=yes` needed.
 Unproven: CI plumbing; approved by the owner 2026-12-14 (Note for the owner 3); checked by the GK1 wave PR, whose plan output shows `lane=true` without the override
-Status: pending
+Status: met
 
 ## Scenarios
 
