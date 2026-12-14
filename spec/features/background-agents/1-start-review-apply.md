@@ -155,7 +155,7 @@ Status: met
 
 ### The review gate
 
-**BG-R19.** WHEN the background run reaches its final reply THE SYSTEM SHALL compute the changed files and conflicts (BG-R23) over paths outside `.vam/` and the guest's `workspace/.vam/`, and in one store step set the job `review` with `review_at`, `changed_files` and `conflicts`, and create an approval of kind `gate` with step id `background_review` on the background run, approver = owner, `on_timeout` = expire at `review_at` + 7 days, stored as `review_approval_id`.
+**BG-R19.** WHEN the background run reaches its final reply THE SYSTEM SHALL compute the changed files and conflicts (BG-R23) over paths outside `.vam/`, the guest's `workspace/.vam/` and the MCP skill folders `skills/mcp-<id>/`, and in one store step set the job `review` with `review_at`, `changed_files` and `conflicts`, and create an approval of kind `gate` with step id `background_review` on the background run, approver = owner, `on_timeout` = expire at `review_at` + 7 days, stored as `review_approval_id`.
 Scenario: `a-background-job-comes-back-for-review-and-applies` (new)
 Status: met
 
@@ -169,7 +169,7 @@ Status: met
 
 ### Comparing files
 
-**BG-R23.** WHEN the apply (or the review in BG-R19) compares files by content hash THE SYSTEM SHALL, per path outside `.vam/` and the guest's `workspace/.vam/`, keep main where the copy equals base, take the copy's version (or delete) where the copy changed, added or deleted and main equals base, keep main where both changed to the same content, and list a conflict where both changed differently (a delete on one side and a change on the other included); both sides deleting, or both adding the same content, is no conflict.
+**BG-R23.** WHEN the apply (or the review in BG-R19) compares files by content hash THE SYSTEM SHALL, per path outside `.vam/`, the guest's `workspace/.vam/` and the MCP skill folders `skills/mcp-<id>/`, keep main where the copy equals base, take the copy's version (or delete) where the copy changed, added or deleted and main equals base, keep main where both changed to the same content, and list a conflict where both changed differently (a delete on one side and a change on the other included); both sides deleting, or both adding the same content, is no conflict.
 Unit test: `apply_three_way_table` (new)
 Status: met
 
@@ -282,3 +282,4 @@ Existing scenarios that must stay green: `a-delegated-agent-cannot-delegate-agai
 | 2026-12-10 | BG-R25 | A | Roshan 2026-12-10 | #433 | The apply intent is kept inside the job's `changed_files` JSON (key `applying`); no schema change |
 | 2026-12-10 | BG-R24 | A | Roshan 2026-12-10 | #433 | A file-versus-folder clash, like other changes that cannot be written, reopens the gate as a conflict |
 | 2026-12-10 | BG-R22, BG-R25 | A | coordinator 2026-12-10 | #433 | Tuning: apply reservation TTL 120 s, retry throttle 30 s per job, up to 3 recompute rounds |
+| 2026-12-14 | BG-R19, BG-R23 | A | coordinator for Roshan 2026-12-14 | HH3 W1 | "Outside `.vam/`" also excludes `skills/mcp-<id>/`, which every session rewrites with its own fence key (spec/features/harness-hardening/3-apply-skips-vam-files.md, approved design) |

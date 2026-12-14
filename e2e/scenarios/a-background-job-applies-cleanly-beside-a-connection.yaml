@@ -52,5 +52,4 @@ mock:
     reply: { text: "Wrote the report." }
   - when: { step: bg, stepStart: true }
     reply: { toolCall: { name: write_file, args: { path: report.txt, content: "from the background" } } }
-expectFail: { step: when.12, class: product }
-status: pending
+status: active

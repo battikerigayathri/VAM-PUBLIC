@@ -341,7 +341,8 @@ agent, version and model; its tool approvals read "Background: <title>". The too
 Space's memory and cannot save any.
 
 When the background run ends well, vamd compares its files with the main Space per path outside `.vam/` (the host's
-folder at the top of the Space, and the guest's `workspace/.vam/`, where every run keeps its observation log), by content
+folder at the top of the Space, the guest's `workspace/.vam/`, where every run keeps its observation log, and each
+connection's skill folder `skills/mcp-<id>/`, which every session writes afresh), by content
 and never by manifest hash, and opens a review: an approval of kind `gate` with step id `background_review` on the
 background run, for the job's owner, that expires 7 days later. The card is written by vamd from host facts: the title,
 the changed files (path, added, changed or deleted, size) and the conflicts (paths where the Space changed the file
