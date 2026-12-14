@@ -4,7 +4,8 @@ code: HH
 lane: harness-hardening (branch fix/harness-hardening)
 phase: HH3
 title: Apply skips VAM's own files
-status: approved
+status: verified
+verified: 2026-12-14, W0 #478 and W1 #480 merged into fix/harness-hardening; CI green (smoke needed its one re-run: asking-a-background-job-for-changes-continues-on-the-latest-files then.1 reads report.txt before the async Apply queue pass, a pre-existing race unrelated to HH3); spec review: HH-R30..R34 met
 approved_by: coordinator for Roshan (owner), 2026-12-14 19:22Z, under Roshan's 2026-12-14 overnight go (recommended answers: skip only skills/mcp-*/; scenario stays an end-to-end guard if the process lane cannot reproduce the rewrite)
 requirement_ids: HH-R30 to HH-R39 (HH1 uses R10s, HH2 R20s, HH4 R40s)
 design: design/harness-hardening.md (§2 HH3 flow, §7 row "Background compare", §8 row HH3)
