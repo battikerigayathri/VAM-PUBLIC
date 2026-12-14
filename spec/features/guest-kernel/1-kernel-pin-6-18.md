@@ -3,7 +3,7 @@ feature: Guest kernel upgrade
 code: GK
 lane: guest-kernel (branch fix/guest-kernel)
 phase: GK1
-status: approved
+status: verified
 approved_by: Roshan (owner), 2026-12-14 07:32Z, all recommended answers (GK-R8 and GK-R9 in; handler proof by VM test; release PR labelled `release`)
 design: design/guest-kernel.md (§1 what it solves, §2 flow, §3 Data, §4 Interfaces, §5 safety, §6 failure paths, §7 changes, §8 GK1, §9 answers 1, 2, 4, 5, §10 decisions)
 tracker: project files guest-kernel/design.md
@@ -51,23 +51,23 @@ Status: met
 
 **GK-R2.** WHEN the microVM lane runs, THE SYSTEM SHALL boot every guest on the 6.18.65 kernel, and no VM test or `needs: firecracker` scenario SHALL do worse than on main (a passing one stays passing; a pending one still fails at its `expectFail` step or now passes).
 Scenario: every non-retired `needs: firecracker` scenario on the lane, plus the lane's VM tests (vam-core, vamd, jailer); the wave PR lists the lane's scenario summary beside a main baseline run's
-Status: pending
+Status: met
 
 **GK-R3.** WHEN a `run` or skill tool command starts in a guest on the pinned kernel, THE SYSTEM SHALL probe Landlock ABI 4 or later (7 on 6.18.65) and apply the folder rules in `exec.rs` instead of the "kernel unsupported" fallback, so a write outside the read-write set (`/work`, the workspace, `/tmp`, `/dev`) is denied while a write in `/tmp` works.
 Unproven: no scenario can read the guest's Landlock ABI; VM test `guest_on_the_pinned_kernel_applies_tool_folder_rules` (new, in the vam-core VM tests (e.g. `crates/vam-core/tests/integration.rs`), `#[ignore = "needs KVM: firecracker lane"]`, run by an existing lane VM test step). Through `ExecuteTool` (`sh`) it reads the guest's Landlock ABI with the `landlock_create_ruleset` version query (e.g. the standard base's Python), asserts it is 4 or more and prints `GUEST_LANDLOCK_ABI: <n>` (added to the summary's measure table); then checks a world-writable folder outside the read-write set (e.g. `/var/tmp`, mode asserted first) refuses a write and `/tmp` takes one
-Status: pending
+Status: met
 
 **GK-R4.** WHEN GK1 is ready to merge, THE SYSTEM SHALL have boot and restore time on the lane measured against the 6.1 baseline from main and recorded in the wave PR: `COLD_BOOT_TO_REGISTERED_LATENCY`, `DAEMON_E2E_REAL_BOOT_TO_RUNNING_LATENCY`, `HONEST_COLD_BOOT_LATENCY`, the median of the `restore timing:` steps per golden restore, and `golden bake timing:`, each as the median over at least three lane runs per side. WHEN boot to registered or golden restore is more than 20% slower, THE SYSTEM SHALL NOT merge, and the numbers go back to the owner.
 Unproven: a measurement, not a test; baseline from `workflow_dispatch` of rust.yml on main with `lane_only`, read from the lane's job summary; checked by the spec review
-Status: pending
+Status: met
 
 **GK-R5.** WHEN a node that baked a golden snapshot on 6.1 starts on 6.18.65, THE SYSTEM SHALL NOT restore from that snapshot (its key hashes the kernel) and SHALL bake a new one; a run parked on 6.1 SHALL resume the old way with the existing "suspend fell back" note.
 Unproven: existing behaviour; kept by `a_same_size_file_rewritten_in_place_gives_a_new_key` and `a_same_size_file_renamed_over_gives_a_new_key` (golden.rs), hermetic tests `resume_falls_back_on_each_reason` and `between_runs_falls_back_on_each_reason` (golden key differs); on the lane the summary's `golden key:` line shows `cached=false` on the first bake after the pin change
-Status: pending
+Status: met
 
 **GK-R6.** WHEN a page-app handler runs in a guest on the pinned kernel, THE SYSTEM SHALL run it (not refuse it as `machine_unavailable`) with its no-network rule applied, so its TCP connect to an outside address is refused.
 Unproven: the scenarios that would show it are pending on a separate publish issue; VM test `guest_on_the_pinned_kernel_runs_handlers_without_network` (new, same file, `#[ignore = "needs KVM: firecracker lane"]`, same lane step as GK-R3): `RunAppHandler` with a handler in the workspace returns a response, not error code 14, writes its snapshot, and reports its TCP connect refused. The `app_handler.rs` confinement tests stay unchanged (they run on the host kernel). `an-app-handler-cannot-reach-the-network-or-secrets`, `an-app-call-in-a-live-run-cannot-dial-the-guest-proxy` and `app-data-survives-a-guest-crash-from-its-last-checkpoint` stay `pending` with their comment unchanged unless they now pass
-Status: pending
+Status: met
 
 **GK-R7.** WHEN GK1 merges into the lane, THE SYSTEM SHALL have no file outside history name `vmlinux-6.1.155` as the pin: `design/release-artifacts.md:54` names `vmlinux-6.18.65`. Wording on the Landlock fallback (`runtime/tools.md:274-275`, `architecture/isolation.md:86-89`) and the `unproven` line of `tool-process-confinement-setuid-1000-env-scrub` (`e2e/docs-features.yaml`) stay as they are for GK2.
 Unproven: docs; checked by the spec review (`grep -rn 6.1.155` outside `.cursor/workstreams/` finds only design/guest-kernel.md; `scripts/assets.pins` and `design/release-artifacts.md` change under GK-R1 and this requirement)
@@ -109,3 +109,21 @@ All three answered by Roshan on 2026-12-14: the recommended answer stands for ea
 
 | date | requirement | class | approved by | PR | note |
 |---|---|---|---|---|---|
+
+## Verification (phase close, 2026-12-14)
+
+Built in VAM PR #476, merged into `fix/guest-kernel` (61c4885). Lane runs on 6.18.65 at 13f6541
+(49261045738, 49261042072, 49261046981) against 6.1.155 baseline runs on main 540216c
+(49250439977, 49250444251, 49250448796); spec review passed with notes.
+
+- GK-R2: 36 scenarios, 31 pass, 5 red (right reason) on every run, both kernels; VM tests green.
+- GK-R3: `GUEST_LANDLOCK_ABI: 7`; a write to `/home/guest` (the tool user's own folder, outside the
+  read-write set) gives EACCES, `/tmp` takes one. `/home/guest` replaces the spec's `/var/tmp`
+  example, which sits on the read-only root drive.
+- GK-R4 (medians of 3): boot to registered 215.3 ms on 6.1, 217.9 ms on 6.18 (+1.2%); golden
+  restore 12.0 ms, 10.0 ms; daemon boot to running 415.0 ms, 387.6 ms; bake registered 640 ms,
+  670 ms. Golden snapshot write time is noisy on both kernels (1.7 s to 3.6 s).
+- GK-R5: the existing golden-key and resume-fallback tests pass; every lane run bakes with
+  `cached=false` (the lane starts each run with no golden, so it cannot show a carried-over 6.1 one).
+- GK-R6: `RunAppHandler` exit 0, snapshot written, TCP connect refused (`PermissionError`).
+- The macOS arm64 release-build job was cancelled twice for lack of a runner; the release PR runs it again.
