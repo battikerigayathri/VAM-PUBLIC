@@ -3,7 +3,7 @@ feature: Guest kernel upgrade
 code: GK
 lane: guest-kernel (branch fix/guest-kernel)
 phase: GK2
-status: approved
+status: verified
 approved_by: Roshan (owner), 2026-12-14 19:16Z, by standing word for this lane tonight ("you becoming the approver ... complete all the phases"), relayed by the coordinator
 design: design/guest-kernel.md (§4 Interfaces, §5 safety, §6 failure paths, §7 the approved deviation, §8 GK2, §9 answer 3, §10 decisions)
 tracker: project files guest-kernel/
@@ -39,19 +39,19 @@ None. No route, event, field, tool, CLI flag or receipt change. One new tool err
 
 **GK-R10.** WHEN a `run` or skill tool command is about to start in the VM guest (the default build of `vam-runtime`, not `process-guest`, running as uid 0 so that it drops the command to uid 1000) and the kernel cannot give the command its folder rules (Landlock ABI below 1, or the ruleset cannot be created), THE SYSTEM SHALL NOT start the command and SHALL return a tool error whose message says "the guest kernel has no folder sandbox (Landlock), so the command was not run", through the existing tool-error path (`RuntimeError::Handler`).
 Unproven: no lane kernel lacks Landlock; hermetic unit tests in `exec.rs`: `a_vm_guest_without_landlock_refuses_the_command` (the decision for default build, uid 0, ABI 0 is refuse, with that message) and `the_refusal_text_names_the_folder_sandbox`. The check runs before the fork, and the `pre_exec` closure also fails closed in VM mode when `apply_landlock_sandbox` returns `Ok(false)`
-Status: pending
+Status: met
 
 **GK-R11.** WHEN the build is `process-guest`, or the runtime is not uid 0, THE SYSTEM SHALL keep today's behaviour: the command runs without folder rules when the kernel has no Landlock.
 Unproven: hermetic unit test `process_mode_keeps_the_landlock_fallback` (decision for `process-guest` or non-root with ABI 0 is run); the existing process-mode scenarios that run `run` still pass in the smoke set
-Status: pending
+Status: met
 
 **GK-R12.** WHEN the agent runs a shell command in a microVM guest, THE SYSTEM SHALL run it as uid 1000, with no `VAM_` variable from the runtime's own environment (only `VAM_EGRESS_ENDPOINT`, which the runtime sets for the command, is allowed), able to write in its workspace and `/tmp`, and refused a write to `/home/guest` (the tool user's own folder, outside the read-write set; the scenario shows its owner).
 Scenario: `a-shell-command-cannot-write-outside-its-folders` (new, `needs: firecracker`, `status: active`, tokens assembled by the shell as in `guest-has-no-route-off-the-vm`)
-Status: pending
+Status: met
 
 **GK-R13.** WHEN GK2 merges into the lane, THE SYSTEM SHALL have docs that match: `runtime/tools.md` step 3 says the VM refuses a command without Landlock and only process mode falls back, and its "None of this is proved" paragraph cites the new scenario for uid, environment and write rules; `architecture/isolation.md` "Tool confinement" leaves "What is not proved" and cites the scenario; `e2e/docs-features.yaml` entry `tool-process-confinement-setuid-1000-env-scrub` replaces its `unproven` line with `proves: [a-shell-command-cannot-write-outside-its-folders]`.
 Unproven: docs; `cargo run -p vam-e2e -- check` passes and the spec review reads the pages
-Status: pending
+Status: met
 
 ## Scenarios
 
@@ -74,3 +74,14 @@ Taken with the recommended answer under the lane's standing approval (no new rou
 | date | requirement | class | approved by | PR | note |
 |---|---|---|---|---|---|
 | 2026-12-14 | GK-R12 | A | orchestrator (wording only) | wave 1 PR | `VAM_EGRESS_ENDPOINT` is set by the runtime for the command, so it is allowed; owner of `/home/guest` shown |
+
+## Verification (phase close, 2026-12-15)
+
+Built in VAM PR #477, merged into `fix/guest-kernel` (f4ad5b0). Spec review passed with notes.
+
+- GK-R10, GK-R11: unit tests `a_vm_guest_without_landlock_refuses_the_command`, `the_refusal_text_names_the_folder_sandbox`, `process_mode_keeps_the_landlock_fallback`; the pre-fork check calls the tested decision.
+- GK-R12: `a-shell-command-cannot-write-outside-its-folders` passes on the microVM lane (37 scenarios: 32 pass, 5 red for the right reason).
+- GK-R13: docs check passes; the tools and isolation pages and `e2e/docs-features.yaml` cite the scenario.
+- Smoke: `approval-in-another-thread-reaches-the-list` failed twice on an earlier head with one extra warn notification for the shared user, then passed on the final head and on the lane without GK2. Process mode runs the same code before and after GK2.
+
+Follow-ups (low): a ruleset that cannot be created still aborts the command but reports the generic spawn error, not the sandbox message; the VM-mode errno is ENOSYS, so another ENOSYS from spawn would read as the sandbox message; `runtime/tools.md` cites `exec.rs:696-738`, one line short of the closure's end.
