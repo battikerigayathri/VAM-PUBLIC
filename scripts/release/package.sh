@@ -2,12 +2,14 @@
 # Packs built binaries into the release assets of design §5.1.
 #
 #   scripts/release/package.sh --kind node|cli|runtime --target TRIPLE --version V --bins DIR --out DIR
-#                              [--runtime PATH]
+#                              [--runtime PATH] [--doc PATH --doc-render PATH --pdfium DIR]
 #
 #   node     vam-node-<V>-<TRIPLE>.tar.gz   top directory vam-node-<V>-<TRIPLE>/ holding vamd, vam,
 #            vam-web-broker, vam-schedule-broker, vam-notify-broker, vam-memory-broker, vam-runtime (from --runtime),
+#            vam-doc and vam-doc-render (the document reader, from --doc and --doc-render),
 #            scripts/assets.pins, LICENSE-APACHE, LICENSE-MIT, NOTICE, README.md and
-#            share/vam/base/ (build-rootfs.sh, Dockerfile, pins, resolve-pins.sh, images/*/Dockerfile, manifest.json)
+#            share/vam/base/ (build-rootfs.sh, Dockerfile, pins, resolve-pins.sh, images/*/Dockerfile,
+#            pdfium/libpdfium.so and pdfium/licenses/ from --pdfium, manifest.json)
 #   cli      vam-<V>-<TRIPLE>.tar.gz        top directory vam-<V>-<TRIPLE>/ holding vam, the licences, NOTICE
 #   runtime  vam-runtime-<V>-<TRIPLE>       the guest init alone (a copy of --runtime, mode 755)
 #
@@ -24,12 +26,13 @@ die() { echo "package.sh: $*" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="${PACKAGE_REPO:-$(cd "$here/../.." && pwd)}"
 
-kind=""; target=""; version=""; bins=""; out=""; runtime=""
+kind=""; target=""; version=""; bins=""; out=""; runtime=""; doc=""; doc_render=""; pdfium=""
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || die "$1 needs a value"
   case "$1" in
     --kind) kind="$2" ;; --target) target="$2" ;; --version) version="$2" ;;
     --bins) bins="$2" ;; --out) out="$2" ;; --runtime) runtime="$2" ;;
+    --doc) doc="$2" ;; --doc-render) doc_render="$2" ;; --pdfium) pdfium="$2" ;;
     *) die "unknown option $1" ;;
   esac
   shift 2
@@ -84,6 +87,9 @@ case "$kind" in
     for f in LICENSE-APACHE LICENSE-MIT NOTICE; do need_file "$repo/$f"; install -m 644 "$repo/$f" "$stage/$top/$f"; done ;;
   node)
     [ -n "$bins" ] && [ -n "$runtime" ] || die "--bins DIR and --runtime PATH are required"
+    # The document reader goes into every node bundle (harness-hardening HH-R10, R11).
+    [ -n "$doc" ] && [ -n "$doc_render" ] && [ -n "$pdfium" ] || die "--doc, --doc-render and --pdfium are required for --kind node"
+    need_file "$doc"; need_file "$doc_render"; need_file "$pdfium/libpdfium.so"
     top="vam-node-$version-$target"; asset="$out/$top.tar.gz"
     d="$stage/$top"; base="$d/share/vam/base"
     mkdir -p "$d/scripts" "$base"
@@ -91,6 +97,11 @@ case "$kind" in
       need_file "$bins/$b"; install -m 755 "$bins/$b" "$d/$b"
     done
     need_file "$runtime"; install -m 755 "$runtime" "$d/vam-runtime"
+    install -m 755 "$doc" "$d/vam-doc"; install -m 755 "$doc_render" "$d/vam-doc-render"
+    mkdir -p "$base/pdfium/licenses"; install -m 644 "$pdfium/libpdfium.so" "$base/pdfium/libpdfium.so"
+    lic=0
+    for f in "$pdfium"/licenses/*; do [ -f "$f" ] && install -m 644 "$f" "$base/pdfium/licenses/" && lic=$((lic + 1)); done
+    [ "$lic" -gt 0 ] || die "$pdfium/licenses has no licence files"
     for f in LICENSE-APACHE LICENSE-MIT NOTICE README.md; do need_file "$repo/$f"; install -m 644 "$repo/$f" "$d/$f"; done
     need_file "$repo/scripts/assets.pins"; install -m 644 "$repo/scripts/assets.pins" "$d/scripts/assets.pins"
     need_file "$repo/scripts/build-rootfs.sh"; install -m 755 "$repo/scripts/build-rootfs.sh" "$base/build-rootfs.sh"
@@ -106,7 +117,7 @@ case "$kind" in
     base_name="$(sed -n 's/^BASE_NAME=//p' "$repo/scripts/base/pins" | head -n 1 | tr -d "\"'")"
     [ -n "$base_name" ] || die "scripts/base/pins has no BASE_NAME"
     files_json="{}"
-    for f in Dockerfile build-rootfs.sh pins resolve-pins.sh images/python/Dockerfile images/node/Dockerfile; do
+    for f in Dockerfile build-rootfs.sh pins resolve-pins.sh images/python/Dockerfile images/node/Dockerfile pdfium/libpdfium.so; do
       files_json="$(jq -c --arg k "$f" --arg v "$(sha256_of "$base/$f")" '. + {($k): $v}' <<< "$files_json")"
     done
     jq -S -n --arg name "$base_name" --arg version "$version" --argjson files "$files_json" \

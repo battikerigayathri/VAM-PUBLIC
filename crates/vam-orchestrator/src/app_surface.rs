@@ -368,6 +368,16 @@ pub const NOTE_FIELD: &str = "surface_note";
 const TOOLS_PER_GATE: usize = 32;
 
 pub const NOTE_MAX_BYTES: usize = 600;
+/// Why a switch is off, in the App switches answer (HH-R44).
+pub const OFF_SET: &str = "set off in this App";
+/// Why `ask_user` is off when the record has it on but the show list has no `asks`.
+pub const OFF_NO_ASKS: &str = "the App's show list has no asks";
+/// Why `make` is off: a shared App can't show pages (AS-R9).
+pub const OFF_PAGES: &str = "a shared App can't show pages yet";
+/// Reason text of a denial of `page_publish` by `make` (HH-R45).
+pub const MAKE_DENIAL: &str = "a shared App can't show pages yet; answer in text";
+/// The note line on a shared App's own connections (HH-R46).
+pub const CONNECTIONS_NOTE: &str = "This App uses its own connections, not its owner's. If a tool you need is not in your list, say that this App has no connection for it.";
 /// Reason text of a denial by a switch; `{switch}` is the switch's name.
 pub const SWITCH_DENIAL: &str = "app switch '{switch}' is off in this App";
 /// Reason text of a denial by `approvals: deny`; `{tool}` is the tool's name.
@@ -483,6 +493,43 @@ impl Surface {
         }
     }
 
+    /// The switches a run of this App gets before any run narrowing: this record after the
+    /// show rules of AS-R22 (HH-R43).
+    pub fn effective(&self) -> Surface {
+        let mut s = self.clone();
+        s.apply_show();
+        s
+    }
+
+    /// Each switch that is off for this record's runs, with a plain reason (HH-R44):
+    /// `[{switch, reason}]` in switch order.
+    pub fn off_reasons(&self) -> Vec<Value> {
+        let eff = self.effective();
+        let mut out = Vec::new();
+        let mut push = |switch: &str, reason: &str| {
+            out.push(serde_json::json!({"switch": switch, "reason": reason}));
+        };
+        if !eff.ask_user {
+            push(
+                "ask_user",
+                if self.ask_user { OFF_NO_ASKS } else { OFF_SET },
+            );
+        }
+        if !eff.ask_person {
+            push("ask_person", OFF_SET);
+        }
+        if !eff.delegate {
+            push("delegate", OFF_SET);
+        }
+        if !eff.make {
+            push("make", OFF_PAGES);
+        }
+        if !eff.memory_read && !eff.memory_write {
+            push("memory", OFF_SET);
+        }
+        out
+    }
+
     fn shows(&self, v: &str) -> bool {
         self.show.iter().any(|s| s == v)
     }
@@ -518,7 +565,13 @@ impl Surface {
                 "forbid (principal in App::\"{app_id}\", action == Action::\"ExecuteTool\", resource == Tool::\"{name}\");\n"
             )
         };
-        let reason = |switch: &str| SWITCH_DENIAL.replace("{switch}", switch);
+        let reason = |switch: &str| {
+            if switch == "make" {
+                MAKE_DENIAL.to_string()
+            } else {
+                SWITCH_DENIAL.replace("{switch}", switch)
+            }
+        };
         let mut out = Vec::new();
         for (switch, on, name) in [
             ("ask_user", self.ask_user, "ask_user"),
@@ -585,6 +638,7 @@ impl Surface {
         if !self.make {
             lines.push("You can't make pages here; answer in text.");
         }
+        lines.push(CONNECTIONS_NOTE);
         let mut out = String::new();
         for line in lines {
             if out.len() + line.len() + 1 > NOTE_MAX_BYTES {
@@ -851,8 +905,63 @@ mod tests {
         agent.show = vec!["cards".into(), "asks".into()];
         assert_eq!(
             agent.note(),
-            "Reply in plain text; this chat does not show markdown."
+            format!("Reply in plain text; this chat does not show markdown.\n{CONNECTIONS_NOTE}")
         );
+        // Every line on still fits (HH-R46).
+        let mut all_off = Surface::default_record();
+        all_off.show = Vec::new();
+        let note = all_off.note();
+        assert!(note.ends_with(CONNECTIONS_NOTE), "{note}");
+        assert!(note.len() <= NOTE_MAX_BYTES);
+    }
+
+    #[test]
+    fn the_answer_shows_effective_switches_and_why_each_is_off() {
+        let off = |s: &Surface| -> Vec<(String, String)> {
+            s.off_reasons()
+                .iter()
+                .map(|v| {
+                    (
+                        v["switch"].as_str().unwrap().to_string(),
+                        v["reason"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect()
+        };
+        let d = Surface::default_record();
+        let names: Vec<String> = off(&d).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(
+            names,
+            ["ask_user", "ask_person", "delegate", "make", "memory"]
+        );
+        assert_eq!(off(&d)[3].1, OFF_PAGES);
+        assert_eq!(off(&d)[0].1, OFF_SET);
+        let agent = Surface::preset("agent").unwrap();
+        assert!(agent.make && !agent.effective().make);
+        assert_eq!(off(&agent), [("make".to_string(), OFF_PAGES.to_string())]);
+        let no_asks = Surface::apply_put(&agent, &json!({"show": ["markdown"]})).unwrap();
+        assert!(no_asks.ask_user && !no_asks.effective().ask_user);
+        assert_eq!(
+            off(&no_asks)[0],
+            ("ask_user".to_string(), OFF_NO_ASKS.to_string())
+        );
+        // The record itself is unchanged.
+        assert_eq!(no_asks.to_json()["ask_user"], true);
+    }
+
+    #[test]
+    fn a_make_denial_says_pages_are_not_shown_yet() {
+        let forbids = Surface::default_record().forbids("app_aaaaaaaaaaaaaaaaaaaaaaaaaa", &[]);
+        let (reason, _) = forbids
+            .iter()
+            .find(|(_, t)| t.contains("Tool::\"page_publish\""))
+            .unwrap();
+        assert_eq!(reason, MAKE_DENIAL);
+        let (reason, _) = forbids
+            .iter()
+            .find(|(_, t)| t.contains("Tool::\"delegate_run\""))
+            .unwrap();
+        assert_eq!(reason, "app switch 'delegate' is off in this App");
     }
 
     #[test]

@@ -1,0 +1,40 @@
+id: a-step-the-model-reopens-is-not-run-again
+title: In job mode a step the host finished is not run again when the model writes it back as pending
+description: >
+  The run turns job mode on with a two-step threshold. The model writes a two-step plan and
+  completes step 1. In step 2 it writes its whole list back, as real models do, with step 2
+  completed and step 1 pending again. The host remembers that step 1 is finished: it does not send
+  "Do step 1 only" again (the mock answers "rerun" to a step 1 request whose plan already shows
+  step 2 done), it goes back to the main transcript with the step results, and it tells the model
+  once that step 1 was already done. Red today: the host picks step 1 again.
+tags: [chat]
+needs: process
+given:
+  - org-admin
+  - agent-with-todo-list
+when:
+  - chat: { text: "e2e-step:go Do the two chores", harness: { loop: { jobMode: long, jobMinSteps: 2 } } }
+then:
+  - expect: { run: succeeded }
+  - expect: { thread: { role: user, contains: "Step 1 already done; not run again." } }
+  - expect: { thread: { role: assistant, contains: "All steps done." } }
+  - expect: { receipt: { fields: { receipt.review.jobCalls: 2 } } }
+guards:
+  - vam:crates/vam-runtime/src/agent.rs
+  - vam:crates/vam-runtime/src/job_mode.rs
+mock:
+  - when: { step: go, contains: "Step 1 already done; not run again." }
+    reply: { text: "All steps done." }
+  - when: { step: go, contains: "Step results (job mode):" }
+    reply: { text: "Results without the note." }
+  - when: { step: go, contains: "Job mode stopped at step" }
+    reply: { text: "Fell back." }
+  - when: { step: go, contains: "beta-done" }
+    reply: { text: rerun }
+  - when: { step: go, contains: "Do step 2 only" }
+    reply: { toolCall: { name: todo_write, args: { todos: [ { id: "1", content: "alpha-chore", status: pending }, { id: "2", content: "beta-done", status: completed } ] } } }
+  - when: { step: go, contains: "Do step 1 only" }
+    reply: { toolCall: { name: todo_write, args: { todos: [ { id: "1", content: "alpha-chore", status: completed } ] } } }
+  - when: { step: go }
+    reply: { toolCall: { name: todo_write, args: { todos: [ { id: "1", content: "alpha-chore", status: pending }, { id: "2", content: "beta-chore", status: pending } ] } } }
+status: active

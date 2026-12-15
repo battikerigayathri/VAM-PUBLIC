@@ -135,14 +135,14 @@ else
   skip_bun=0; [ "$VAM_BASE" = minimal ] && skip_bun=1
   guest_bin="$(scripts/release/build-guest.sh)"
   case "$VAM_BASE" in python|node) std_base=standard ;; *) std_base="$VAM_BASE" ;; esac
-  VAM_ROOTFS_OUT="$ROOTFS" VAM_BASE="$std_base" VAM_IMAGE="$VAM_DEFAULT_IMAGE" VAM_ROOTFS_SKIP_BUN="$skip_bun" scripts/build-rootfs.sh --runtime "$guest_bin"
+  VAM_ROOTFS_OUT="$ROOTFS" VAM_BASE="$std_base" VAM_IMAGE="$VAM_DEFAULT_IMAGE" VAM_ROOTFS_SKIP_BUN="$skip_bun" scripts/build-rootfs.sh --runtime "$guest_bin" --no-doc
   # Extra images: one folder each (rootfs.ext4 and rootfs.base.json), the layout `vam node init
   # --image` writes and vamd reads from VAMD_IMAGES_DIR.
   if [ -n "$VAM_EXTRA_IMAGES" ]; then
     rm -rf "$assets/images"; mkdir -p "$assets/images"
     for img in ${VAM_EXTRA_IMAGES//,/ }; do
       mkdir -p "$assets/images/vam-$img"
-      VAM_ROOTFS_OUT="$assets/images/vam-$img/rootfs.ext4" VAM_BASE=standard VAM_IMAGE="$img" scripts/build-rootfs.sh --runtime "$guest_bin"
+      VAM_ROOTFS_OUT="$assets/images/vam-$img/rootfs.ext4" VAM_BASE=standard VAM_IMAGE="$img" scripts/build-rootfs.sh --runtime "$guest_bin" --no-doc
     done
   fi
   echo "$want" > "$STAMP"

@@ -1,5 +1,5 @@
 {
   "name": "vam/base:2",
   "version": "fixture-2",
-  "files": { "build-rootfs.sh": "f90e2ae47c9d4c9c32a1102cc3888f3033c5505f2d4fb26f71e01119b3775b53" }
+  "files": { "build-rootfs.sh": "1d98b3f330fca90d97a4b79456c93873d44079bd16924dbf279c17bdd518f34a", "pdfium/libpdfium.so": "78741cba5fa7a089e748905cf418884561423be66c6d60f617b72c9af8774344" }
 }

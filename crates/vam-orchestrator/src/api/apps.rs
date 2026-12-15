@@ -329,6 +329,9 @@ fn surface_json(
         "digest": surface.digest(),
         "seq": row.map_or(0, |r| r.seq),
         "isDefault": row.is_none(),
+        // What runs really get, and why each switch is off (HH-R43, HH-R44).
+        "effective": surface.effective().to_json(),
+        "off": surface.off_reasons(),
     });
     if let Some(r) = row {
         v["setBy"] = serde_json::Value::String(r.set_by.clone());

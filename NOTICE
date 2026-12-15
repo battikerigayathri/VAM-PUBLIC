@@ -27,6 +27,8 @@ The guest rootfs built by scripts/build-rootfs.sh (standard base) also carries:
   Prebuilt libpdfium.so from https://github.com/bblanchon/pdfium-binaries,
   release chromium/8206 (PDFium 161.0.8206.0), pinned by sha256 in
   scripts/base/pins and installed as /usr/local/lib/vam-doc/libpdfium.so.
+  The node bundle carries the same file, with its licences, as
+  share/vam/base/pdfium/ for the image build.
   Copyright 2014 The PDFium Authors
   Licensed under the BSD 3-Clause licence. Its licence text and the licences of
   the libraries built into it (FreeType, HarfBuzz, ICU, libjpeg-turbo, libpng,

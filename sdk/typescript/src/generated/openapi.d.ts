@@ -13502,6 +13502,14 @@ export interface components {
         AppSurface: {
             appId: string;
             surface: components["schemas"]["Surface"];
+            /** @description Read-only. The switches a run of this App gets before any run narrowing, after the show rules. */
+            effective: components["schemas"]["Surface"];
+            /** @description Read-only. Each switch that is off for this App's runs, in switch order, with a plain reason. */
+            off: {
+                /** @enum {string} */
+                switch: "ask_user" | "ask_person" | "delegate" | "make" | "memory";
+                reason: string;
+            }[];
             /** @description `sha256:<hex>` of the canonical switches. */
             digest: string;
             /** @description 0 when nothing is set. */
