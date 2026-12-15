@@ -3,7 +3,7 @@ feature: Guest kernel upgrade
 code: GK
 lane: guest-kernel (branch fix/guest-kernel)
 phase: GK2
-status: verified
+status: shipped (2026-12-15, release guest-kernel GK1-GK2, v0.1.0-rc.8)
 approved_by: Roshan (owner), 2026-12-14 19:16Z, by standing word for this lane tonight ("you becoming the approver ... complete all the phases"), relayed by the coordinator
 design: design/guest-kernel.md (§4 Interfaces, §5 safety, §6 failure paths, §7 the approved deviation, §8 GK2, §9 answer 3, §10 decisions)
 tracker: project files guest-kernel/
