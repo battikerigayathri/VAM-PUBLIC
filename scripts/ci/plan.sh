@@ -42,7 +42,7 @@ changed_list() {
 
 # The microVM lane's path filter (unchanged from the old `changes` job).
 vm_paths() {
-  grep -qE '^(crates/(vam-core|vam-firecracker|vam-runtime|vam-orchestrator|vam-vsock|vam-storage|vam-e2e)/|scripts/e2e/|scripts/build-rootfs[^/]*\.sh$|scripts/release/build-guest\.sh$|scripts/base/|e2e/(scenarios|world)/|proto/|Cargo\.lock$|\.github/workflows/rust\.yml$)' <<< "$changed"
+  grep -qE '^(crates/(vam-core|vam-firecracker|vam-runtime|vam-orchestrator|vam-vsock|vam-storage|vam-e2e)/|scripts/e2e/|scripts/build-rootfs[^/]*\.sh$|scripts/release/build-guest\.sh$|scripts/base/|scripts/assets\.pins$|e2e/(scenarios|world)/|proto/|Cargo\.lock$|\.github/workflows/rust\.yml$)' <<< "$changed"
 }
 # release-build.yml's pull_request paths.
 release_paths() {

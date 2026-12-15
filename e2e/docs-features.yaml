@@ -404,7 +404,8 @@ features:
     surface: "behaviour"
     dev: [tools/writing-tools]
     arch: [runtime/tools]
-    unproven: "no test checks the uid, environment or Landlock rules of a running tool"
+    proves:
+      - a-shell-command-cannot-write-outside-its-folders
   - id: host-tool-output-bound-60-kib-truncation
     area: "Tools"
     surface: "behaviour"

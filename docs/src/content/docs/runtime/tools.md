@@ -12,6 +12,7 @@ proves:
   - an-agent-finds-a-held-back-connection-tool
   - a-route-that-is-not-open-is-refused-with-the-open-routes
   - a-sixth-route-pick-is-refused
+  - a-shell-command-cannot-write-outside-its-folders
   - the-status-route-starts-with-the-route-the-run-chose
   - a-run-that-declines-becomes-a-declined-gap-note
   - with-tool-search-off-every-connection-tool-is-offered
@@ -270,20 +271,24 @@ With the `adapter.resampleOnInvalid` switch the loop asks the model once more fi
 ## Custom tools and `run`
 
 A skill can carry its own tools, and `run` starts shell commands. Both go through `execute_tool_subprocess`
-(`src/exec.rs:336`). Before the command starts, in the child process (`src/exec.rs:630-711`), the guest:
+(`src/exec.rs:375`). Before the command starts, in the child process (`src/exec.rs:696-738`), the guest:
 
-1. clears the environment (`exec.rs:543`) and starts a new session;
+1. clears the environment (`exec.rs:582`) and starts a new session;
 2. sets limits for CPU time, address space, processes, open files, file size and core size;
-3. applies a Landlock file-access policy (`src/landlock.rs`), which is built for x86_64 and aarch64 Linux and falls back
-   when the guest kernel does not support it;
-4. drops to gid 100 and uid 1000 (`exec.rs:708,711`).
+3. applies a Landlock file-access policy (`src/landlock.rs`), which is built for x86_64 and aarch64 Linux. In the
+   microVM guest (the default build, running as root) a kernel without Landlock stops the command before it starts, with
+   the tool error "the guest kernel has no folder sandbox (Landlock), so the command was not run". Only process mode, or a
+   runtime that is not root, falls back and runs the command without the policy;
+4. drops to gid 100 and uid 1000 (`exec.rs:731,734`).
 
 A skill's packages come from its lockfile ([Skill packages](/authoring/skill-packages/)). The host links them into the
 skill before the run; a Python tool then runs with `PYTHONPATH=<skill>/.vam/python` and `PYTHONPYCACHEPREFIX=/tmp/pycache`
 (the skills drive is read-only), and Bun and Node find `node_modules` beside the tool. Nothing installs in the guest.
 
-None of this is proved by a test or scenario. The page does not claim that a tool cannot read or write outside
-the workspace, only that these calls are made.
+In a microVM, `a-shell-command-cannot-write-outside-its-folders` shows that a shell command runs as uid 1000 with no
+`VAM_` variable from the runtime's environment, can write in its workspace and `/tmp`, and is refused a write to
+`/home/guest`. Unit tests in `exec.rs` show the refusal decision and that process mode keeps the fallback; no scenario
+runs a guest kernel without Landlock. Reads are not covered: the scenario checks writes, uid and environment only.
 
 ## Delegating to another agent
 

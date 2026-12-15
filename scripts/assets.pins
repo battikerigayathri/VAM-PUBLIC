@@ -4,7 +4,7 @@
 FC_VERSION="v1.16.1"
 FC_SHA256="382a02a869e4d6d5cb14c40577f9545e8458021ea8b0b2d3fc10ec14d9c242e6"
 
-# Firecracker CI object (release-named prefix, not "latest").
-KERNEL_NAME="vmlinux-6.1.155"
-KERNEL_URL="https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.15/x86_64/${KERNEL_NAME}"
-KERNEL_SHA256="e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2"
+# Firecracker CI object: the dated CI prefix for 6.18.65 (not "latest", not a release-named prefix).
+KERNEL_NAME="vmlinux-6.18.65"
+KERNEL_URL="https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261209-90f750c9a2cf-0/x86_64/${KERNEL_NAME}"
+KERNEL_SHA256="1fd20d8cca2c2e332e42eb5594e5765f2d05bb960ad55235667d74b990b33942"

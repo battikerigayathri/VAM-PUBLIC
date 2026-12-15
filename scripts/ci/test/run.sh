@@ -148,6 +148,8 @@ out="$(env HEAD_REPO=o/r BASE_REPO=o/r EVENT_NAME=pull_request BASE_REF=main REL
 has "release PR into main: the lane always runs" "$out" "lane=true"
 out="$(env HEAD_REPO=o/r BASE_REPO=o/r EVENT_NAME=pull_request BASE_REF=main PR_LABELS=a,skip-vm-lane PR_BODY="" bash -c "$(declare -f plan); ci=$ci tmp=$tmp; plan crates/vam-core/src/lib.rs")"
 has "skip-vm-lane label on a non-release PR into main" "$out" "lane=false"
+out="$(env HEAD_REPO=o/r BASE_REPO=o/r EVENT_NAME=pull_request BASE_REF=fix/guest-kernel PR_BODY="CI: full" bash -c "$(declare -f plan); ci=$ci tmp=$tmp; plan scripts/assets.pins")"
+has "assets.pins alone runs the lane without a CI: lane=yes" "$out" "lane=true"
 out="$(env HEAD_REPO=fork/r BASE_REPO=o/r EVENT_NAME=pull_request BASE_REF=feat/x PR_BODY="" bash -c "$(declare -f plan); ci=$ci tmp=$tmp; plan crates/vam-telemetry/src/lib.rs")"
 has "fork PR: full" "$out" "tier=full"
 has "fork PR: workspace tests" "$out" "tests_scope=workspace"
