@@ -684,9 +684,18 @@ pub async fn execute_tool_subprocess_with_token(
     // In the VM guest a command that cannot get its folder rules is not started. Decided before
     // the fork: the closure below must not allocate or read env.
     #[cfg(target_os = "linux")]
-    let vm_guest = is_vm_guest(cfg!(feature = "process-guest"), unsafe { libc::getuid() });
+    let uid = unsafe { libc::getuid() };
     #[cfg(target_os = "linux")]
-    if vm_guest && crate::landlock::probe_landlock_abi() < 1 {
+    let vm_guest = is_vm_guest(cfg!(feature = "process-guest"), uid);
+    // The kernel is probed only in the VM guest; the decision is the unit-tested one.
+    #[cfg(target_os = "linux")]
+    if vm_guest
+        && folder_sandbox_missing_refuses(
+            cfg!(feature = "process-guest"),
+            uid,
+            crate::landlock::probe_landlock_abi(),
+        )
+    {
         return Err(RuntimeError::Handler(
             FOLDER_SANDBOX_MISSING_MESSAGE.to_string(),
         ));
