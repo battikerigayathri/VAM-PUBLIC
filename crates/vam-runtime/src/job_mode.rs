@@ -19,6 +19,10 @@ pub const MISSES_BEFORE_FALLBACK: u32 = 2;
 pub const MEMORY_TOOL: &str = "memory";
 /// Finishing the whole task is never a step's call.
 pub const TASK_COMPLETE_TOOL: &str = "task_complete";
+/// A job runs at most this many steps, then goes back to the main transcript (HH-R23).
+pub const MAX_JOB_STEPS: usize = 20;
+/// The results message's line when a job stopped at [`MAX_JOB_STEPS`] (HH-R23).
+pub const LIMIT_LINE: &str = "Job mode ran its 20-step limit; the rest is for the main thread.";
 
 const TODO_FILE: &str = ".vam/agent/todos.json";
 
@@ -42,6 +46,21 @@ pub struct Job {
     pub results: Vec<(String, String)>,
     /// The last text the model wrote in this step.
     pub last_text: String,
+    /// Ids of the steps the host finished, in order (HH-R20). Kept only while the job runs.
+    pub finished: Vec<String>,
+    /// Ids of finished steps the model reopened that the model was already told about (HH-R22).
+    pub noted: Vec<String>,
+}
+
+/// What the job does next (HH-R21, HH-R23).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    /// Run this step.
+    Step(Step),
+    /// No open own step is left: back to the main transcript.
+    Done,
+    /// The job ran [`MAX_JOB_STEPS`] steps and open steps are left: back to the main transcript.
+    Limit,
 }
 
 impl Job {
@@ -52,21 +71,63 @@ impl Job {
             misses: 0,
             results: Vec::new(),
             last_text: String::new(),
+            finished: Vec::new(),
+            noted: Vec::new(),
         }
+    }
+
+    /// The next step from the todo list's open own steps (`open`, as [`open_own_steps`] reads
+    /// them): the first one the host has not finished and that is not the current step (HH-R21).
+    /// Steps in the finished set are only ever removed from `open`, never added (HH-R24).
+    pub fn next(&self, open: &[Step]) -> Next {
+        let left = open
+            .iter()
+            .find(|s| s.id != self.step.id && !self.finished.contains(&s.id));
+        match left {
+            None => Next::Done,
+            Some(_) if self.finished.len() >= MAX_JOB_STEPS => Next::Limit,
+            Some(step) => Next::Step(step.clone()),
+        }
+    }
+
+    /// The one line telling the model which finished steps it reopened and that they are not run
+    /// again, or `None` when there is nothing new to say. Each id is named once per job (HH-R22).
+    pub fn reopened_note(&mut self, open: &[Step]) -> Option<String> {
+        let ids: Vec<String> = open
+            .iter()
+            .filter(|s| self.finished.contains(&s.id) && !self.noted.contains(&s.id))
+            .map(|s| s.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return None;
+        }
+        self.noted.extend(ids.iter().cloned());
+        Some(format!(
+            "Step {} already done; not run again.",
+            ids.join(", ")
+        ))
     }
 
     /// Records the current step's result and moves to `next`.
     pub fn advance(&mut self, next: Step) {
         self.finish_step();
+        self.start(next);
+    }
+
+    /// Moves to `next` once the current step is finished.
+    pub fn start(&mut self, next: Step) {
         self.step = next;
         self.misses = 0;
         self.last_text.clear();
     }
 
-    /// Records the current step's result line.
+    /// Records the current step's result line and adds it to the finished set (HH-R20).
     pub fn finish_step(&mut self) {
         let line = result_line(&self.last_text);
         self.results.push((self.step.id.clone(), line));
+        if !self.finished.contains(&self.step.id) {
+            self.finished.push(self.step.id.clone());
+        }
     }
 }
 
@@ -156,14 +217,25 @@ pub fn opening(
     out
 }
 
-/// The message that brings the step results back to the main transcript (LV-R23).
-pub fn results_message(results: &[(String, String)]) -> ChatMessage {
+/// The message that brings the step results back to the main transcript (LV-R23), with any
+/// harness lines (a reopened-step note, the step limit) before its last line (HH-R22, HH-R23).
+pub fn results_message(results: &[(String, String)], notes: &[String]) -> ChatMessage {
     let mut text = String::from("Step results (job mode):");
     for (id, line) in results {
         text.push_str(&format!("\n{id}. {line}"));
     }
+    for note in notes {
+        text.push_str(&format!("\n{note}"));
+    }
     text.push_str("\nGo on with the task.");
     user(text)
+}
+
+/// Adds a harness line to the end of a step's opening (HH-R22).
+pub fn add_note(opening: &mut [ChatMessage], note: &str) {
+    if let Some(last) = opening.last_mut() {
+        last.content.push_str(&format!("\n\n{note}"));
+    }
 }
 
 /// The message that brings the loop back after a failed step (LV-R24).
@@ -290,10 +362,83 @@ mod tests {
         job.finish_step();
         assert_eq!(job.results[0].1.len(), RESULT_LINE_BYTES);
         assert_eq!(job.results[1], ("2".to_string(), "done".to_string()));
-        let back = results_message(&job.results);
+        let back = results_message(&job.results, &[]);
         assert!(back.content.starts_with("Step results (job mode):\n1. xxx"));
         assert!(fallback_message(&[], "3")
             .content
             .contains("stopped at step 3"));
+    }
+
+    fn step(id: &str) -> Step {
+        Step {
+            id: id.into(),
+            content: format!("step {id}"),
+        }
+    }
+
+    #[test]
+    fn finished_steps_are_remembered() {
+        let mut job = Job::new(vec![], step("1"));
+        job.finish_step();
+        job.finish_step();
+        assert_eq!(job.finished, vec!["1"]);
+        job.advance(step("2"));
+        assert_eq!(job.finished, vec!["1"]);
+        job.finish_step();
+        assert_eq!(job.finished, vec!["1", "2"]);
+        // The model wrote step 1 back as pending: it is not picked again (HH-R21).
+        let mut job = Job::new(vec![], step("1"));
+        job.finish_step();
+        job.step = step("2");
+        assert_eq!(job.next(&[step("1"), step("3")]), Next::Step(step("3")));
+        assert_eq!(job.next(&[step("1"), step("2")]), Next::Done);
+        assert_eq!(job.next(&[]), Next::Done);
+    }
+
+    #[test]
+    fn reopened_steps_get_one_note() {
+        let mut job = Job::new(vec![], step("1"));
+        job.finish_step();
+        job.advance(step("2"));
+        job.finished.push("3".into());
+        let open = [step("3"), step("1"), step("2")];
+        assert_eq!(
+            job.reopened_note(&open).as_deref(),
+            Some("Step 3, 1 already done; not run again.")
+        );
+        assert_eq!(job.reopened_note(&open), None);
+        let back = results_message(
+            &job.results,
+            &["Step 1 already done; not run again.".into()],
+        );
+        assert!(back
+            .content
+            .ends_with("Step 1 already done; not run again.\nGo on with the task."));
+        let mut open_msgs = vec![msg("user", "Do step 2 only")];
+        add_note(&mut open_msgs, "Step 1 already done; not run again.");
+        assert!(open_msgs[0]
+            .content
+            .ends_with("\n\nStep 1 already done; not run again."));
+    }
+
+    #[test]
+    fn a_job_stops_after_twenty_steps() {
+        let mut job = Job::new(vec![], step("1"));
+        for n in 2..=MAX_JOB_STEPS {
+            job.advance(step(&n.to_string()));
+        }
+        // Step 20 is running: 19 finished.
+        let more = [step("21"), step("22")];
+        assert_eq!(job.finished.len(), MAX_JOB_STEPS - 1);
+        assert_eq!(job.next(&more), Next::Step(step("21")));
+        // Step 20 finished: the limit is reached with steps still open.
+        job.finish_step();
+        assert_eq!(job.finished.len(), MAX_JOB_STEPS);
+        assert_eq!(job.next(&more), Next::Limit);
+        assert_eq!(job.next(&[]), Next::Done);
+        let back = results_message(&job.results, &[LIMIT_LINE.to_string()]);
+        assert!(back
+            .content
+            .ends_with(&format!("{LIMIT_LINE}\nGo on with the task.")));
     }
 }

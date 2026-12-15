@@ -2681,7 +2681,10 @@ fn build_inference_request(
 fn read_todo_plan(ws_root: &std::path::Path) -> Option<String> {
     let text = std::fs::read_to_string(ws_root.join(".vam/agent/todos.json")).ok()?;
     let text = text.trim();
-    (!text.is_empty()).then(|| vam_spec::compaction::cap_str(text, 4 * 1024))
+    // An empty list (a thread with no board steps is seeded `[]`, HH-R25) is no plan to recite.
+    let empty_list =
+        serde_json::from_str::<Vec<serde_json::Value>>(text).is_ok_and(|items| items.is_empty());
+    (!text.is_empty() && !empty_list).then(|| vam_spec::compaction::cap_str(text, 4 * 1024))
 }
 
 // Boxing would change the variant constructors; the enum is short-lived.
@@ -4106,8 +4109,10 @@ fn initial_clear_floor(messages: &[ChatMessage]) -> usize {
     }
 }
 
-/// Job mode: the next open own step gets a fresh context; with none left the loop goes back to
-/// the kept main transcript plus the step results (LV-R23).
+/// Job mode: the current step is finished (HH-R20); the next open own step the host has not
+/// finished gets a fresh context (HH-R21); with none left, or at the step limit (HH-R23), the loop
+/// goes back to the kept main transcript plus the step results (LV-R23). A finished step the model
+/// reopened is named to the model once (HH-R22).
 fn next_job_step(
     job: &mut Option<crate::job_mode::Job>,
     messages: &mut Vec<ChatMessage>,
@@ -4119,21 +4124,27 @@ fn next_job_step(
     let Some(j) = job.as_mut() else {
         return;
     };
-    let next = crate::job_mode::open_own_steps(ws_root)
-        .into_iter()
-        .find(|s| s.id != j.step.id);
-    match next {
-        Some(step) => {
-            j.advance(step);
+    j.finish_step();
+    let open = crate::job_mode::open_own_steps(ws_root);
+    let note = j.reopened_note(&open);
+    match j.next(&open) {
+        crate::job_mode::Next::Step(step) => {
+            j.start(step);
             let (_, plan) = crate::review::read_plan(ws_root, todo_offered);
             let mut fresh = crate::job_mode::opening(&j.kept, instruction, &plan, &j.step);
+            if let Some(note) = &note {
+                crate::job_mode::add_note(&mut fresh, note);
+            }
             replace_system_messages(&mut fresh, system_prompt);
             *messages = fresh;
         }
-        None => {
-            j.finish_step();
+        next => {
+            let mut notes: Vec<String> = note.into_iter().collect();
+            if next == crate::job_mode::Next::Limit {
+                notes.push(crate::job_mode::LIMIT_LINE.to_string());
+            }
             if let Some(j) = job.take() {
-                let back = crate::job_mode::results_message(&j.results);
+                let back = crate::job_mode::results_message(&j.results, &notes);
                 leave_job(j, back, messages, system_prompt);
             }
         }
@@ -5574,6 +5585,19 @@ mod tests {
         assert!(vam_spec::compaction::is_recitation_note(note));
         let hint = got.context_hint.unwrap();
         assert_eq!(hint.lane, vam_spec::v1::context_hint::Lane::Note as i32);
+    }
+
+    #[test]
+    fn an_empty_todo_list_is_not_recited() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(".vam/agent/todos.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        assert_eq!(read_todo_plan(dir.path()), None);
+        std::fs::write(&file, "[]\n").unwrap();
+        assert_eq!(read_todo_plan(dir.path()), None);
+        let plan = r#"[{"id":"1","content":"a","status":"pending"}]"#;
+        std::fs::write(&file, plan).unwrap();
+        assert_eq!(read_todo_plan(dir.path()).as_deref(), Some(plan));
     }
 
     #[test]

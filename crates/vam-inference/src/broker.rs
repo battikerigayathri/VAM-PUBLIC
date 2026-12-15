@@ -4145,6 +4145,22 @@ data: [DONE]\n\n";
         assert_eq!(out[0].3.as_deref(), Some("pass"));
     }
 
+    /// HH-R41: vamd's own reading of a cut-off judge reply is `fail`, never `error`.
+    #[tokio::test]
+    async fn a_cut_off_judge_reply_reads_as_fail() {
+        let (out, _) = role_run_with(
+            r#"{"text": "{\"verdict\":\"fail\",\"reasons\":[\"the total is mis"}"#,
+            Some(RoleLookup::Plan(plan_with_advisor(Some(HELPER)))),
+            Some(ExchangeLane::Judge),
+            vec![side_request(
+                vam_spec::v1::context_hint::Lane::Judge,
+                "check",
+            )],
+        )
+        .await;
+        assert_eq!(out[0].3.as_deref(), Some("fail"));
+    }
+
     #[tokio::test]
     async fn advisor_calls_stop_at_the_run_cap() {
         let cap = vam_spec::judge_advisor::ADVISOR_PER_RUN as usize;

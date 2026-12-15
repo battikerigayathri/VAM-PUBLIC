@@ -125,7 +125,7 @@ Status: met
 
 ### The fresh copy
 
-**BG-R42.** WHEN Ask for changes is taken THE SYSTEM SHALL build the copy's new file list from the main Space's HEAD read at that moment, outside `.vam/` and `workspace/.vam/`, with every path where the copy's HEAD differs from `base_manifest` set to the copy's version (or removed where the copy deleted it), and with the copy's own `.vam/` and `workspace/.vam/` entries taken from the copy's HEAD, never main's, writing no chunk.
+**BG-R42.** WHEN Ask for changes is taken THE SYSTEM SHALL build the copy's new file list from the main Space's HEAD read at that moment, outside `.vam/`, `workspace/.vam/` and `skills/mcp-<id>/`, with every path where the copy's HEAD differs from `base_manifest` set to the copy's version (or removed where the copy deleted it), and with the copy's own `.vam/`, `workspace/.vam/` and `skills/mcp-<id>/` entries taken from the copy's HEAD, never main's, writing no chunk.
 Scenario: `asking-a-background-job-for-changes-continues-on-the-latest-files` (new); unit test `rebuild_copy_keeps_its_changes_over_latest_main` (new)
 Status: met
 
@@ -206,3 +206,4 @@ Existing scenarios that must stay green: `a-background-job-comes-back-for-review
 | 2026-12-10 | BG-R49 | A | coordinator 2026-12-10 | | `vam.v1.background.record` gains an additive `overlaps` count (absent on BG1 records) and the new "sent back for changes" line |
 | 2026-12-10 | BG-R21 (BG1), BG-R39 | A | coordinator 2026-12-10 | | BG-R39 replaces BG-R21's SUBMITTED refusal; `review_gate_takes_only_apply_or_discard` is re-scoped to refuse SUBMITTED without `choice: "changes"` and AMENDED |
 | 2026-12-11 | BG-R44 | A | Roshan (owner) 2026-12-11 09:20Z | #437 | Wording: `review_approval_id` is cleared with the other review fields, as built |
+| 2026-12-14 | BG-R42 | A | coordinator for Roshan 2026-12-14 | HH3 W1 | The rebuild also keeps the copy's own `skills/mcp-<id>/` (spec/features/harness-hardening/3-apply-skips-vam-files.md) |

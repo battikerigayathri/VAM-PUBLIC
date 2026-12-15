@@ -1,0 +1,55 @@
+id: a-background-job-applies-cleanly-beside-a-connection
+title: A background job applies cleanly beside a connection
+tags: [approval, delegation, connectors]
+needs: process
+description: >
+  The member has a connection (box), so every session of the Space writes that connection's skill files, each with its own key. The assistant starts step 2 in the background and the job writes one file. While the job waits for its approval, the member talks to the main assistant again, so the main Space is saved by another session too. The review lists only the job's file, with no conflict, and the member applies it: the file is in the main Space and the job is applied.
+given:
+  - { piece: org-member, as: member }
+  - mock-toolbox-server
+  - { piece: agent-that-plans-and-starts-background-jobs, as: boss }
+when:
+  - connector-connect: { id: box, url: "https://mcp.toolbox.example/mcp", piece: mock-toolbox-server, as: member }
+  - identity-request: { as: member, credential: key, method: post, path: /v1/mcp/connections/box/refresh, status: 200, body: { approveDrift: true } }
+  - chat: { text: "e2e-step:go Plan the work and start step 2 in the background", agent: boss, as: member }
+  - expect: { approval: pending, tool: background_start }
+  - approve: { as: member }
+  - expect: { run: succeeded }
+  - wait-run: { agent: boss, label: bg }
+  - expect: { approval: pending, tool: write_file }
+  - chat: { text: "e2e-step:again Say hello", agent: boss, as: member }
+  - expect: { run: succeeded }
+  - approve: { as: member }
+  - expect: { of: 1, run: succeeded }
+  - expect: { of: 1, gate: pending, step: background_review, fields: { approvalMessage: { contains: "Review ready: 1 file changed, 0 conflicts" } } }
+  - approve: { gate: background_review, as: member }
+then:
+  - expect: { of: 0, event: background.applied }
+  - expect: { of: 0, file: { path: report.txt, equals: "from the background" } }
+  - expect: { of: 0, thread-info: { fields: { children.0.state: applied } } }
+guards:
+  - vam:crates/vam-storage/src/three_way.rs
+  - vam:crates/vam-orchestrator/src/background/review.rs
+  - vam:crates/vam-orchestrator/src/background/apply.rs
+  - vam:crates/vam-orchestrator/src/mcp_registry.rs
+  - vam:crates/vam-orchestrator/src/manager.rs
+mock:
+  - when: { step: go, lastRole: user, contains: "has already executed" }
+    reply: { text: "Started." }
+  - when: { step: go, toolName: todo_write }
+    reply:
+      toolCall:
+        name: background_start
+        args:
+          title: "Tidy notes"
+          message: "e2e-step:bg Write the report. mock-script:a-background-job-applies-cleanly-beside-a-connection"
+          step: "2"
+  - when: { step: go, stepStart: true }
+    reply: { toolCall: { name: todo_write, args: { todos: [ { id: "1", content: gather-the-figures-9, status: pending }, { id: "2", content: tidy-the-notes-9, status: pending } ] } } }
+  - when: { step: again, stepStart: true }
+    reply: { text: "Hello." }
+  - when: { step: bg, lastRole: user, contains: "has already executed" }
+    reply: { text: "Wrote the report." }
+  - when: { step: bg, stepStart: true }
+    reply: { toolCall: { name: write_file, args: { path: report.txt, content: "from the background" } } }
+status: active

@@ -17,12 +17,16 @@
 #   VAM_ROOTFS_OUT=PATH         image path (default target/rootfs.ext4)
 #   VAM_ROOTFS_SKIP_BUN=1       minimal only: leave Bun out
 #   VAM_DOC_PATH=PATH           inject PATH as /usr/local/bin/vam-doc instead of building it
-#                               (static x86_64 ELF); with --runtime and no VAM_DOC_PATH the image
-#                               has no vam-doc and read_file keeps the binary line for documents
+#                               (static x86_64 ELF). The standard base with --runtime needs it
+#                               (and VAM_DOC_RENDER_PATH): without them the build stops, unless
+#                               --no-doc asks for an image with no document reader (dev only)
 #   VAM_DOC_RENDER_PATH=PATH    inject PATH as /usr/local/bin/vam-doc-render instead of building it
 #                               (glibc x86_64 ELF); the standard base only, with the pinned PDFium
 #                               from scripts/base/fetch-pdfium.sh as /usr/local/lib/vam-doc/libpdfium.so.
 #                               Without either, view_page answers render_failed for PDF pages
+#   VAM_PDFIUM_DIR=DIR          take libpdfium.so and licenses/ from DIR (a node kit's pdfium/)
+#                               instead of fetching them; DIR is only read, never changed
+#   --no-doc                    with --runtime: build the standard base without the reader (warns)
 #
 # Beside the image it writes <image without .ext4>.base.json (the base manifest vamd reads)
 # and, for the standard base, <image without .ext4>.packages.txt. The standard base is built
@@ -51,7 +55,8 @@ PACKAGES_OUT="$ROOTFS_STEM.packages.txt"
 
 VAM_BASE="${VAM_BASE:-standard}"
 VAM_IMAGE="${VAM_IMAGE:-base}"
-USAGE="usage: $0 [--standard|--minimal] [--image base|python|node] [--runtime PATH]"
+USAGE="usage: $0 [--standard|--minimal] [--image base|python|node] [--runtime PATH] [--no-doc]"
+NO_DOC=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --minimal) VAM_BASE=minimal; shift ;;
@@ -60,6 +65,7 @@ while [ "$#" -gt 0 ]; do
     --image=*) VAM_IMAGE="${1#--image=}"; shift ;;
     --runtime) [ "$#" -ge 2 ] || { echo "$USAGE" >&2; exit 2; }; RUNTIME_PATH="$2"; shift 2 ;;
     --runtime=*) RUNTIME_PATH="${1#--runtime=}"; shift ;;
+    --no-doc) NO_DOC=1; shift ;;
     *) echo "$USAGE" >&2; exit 2 ;;
   esac
 done
@@ -124,6 +130,12 @@ elif [ -z "$RUNTIME_PATH" ]; then
     -p vam-doc --bin vam-doc >&2
   VAM_DOC_BINARY="${CARGO_TARGET_DIR:-$WORKSPACE_ROOT/target}/x86_64-unknown-linux-musl/release-guest/vam-doc"
   check_runtime "$VAM_DOC_BINARY" || exit 2
+elif [ "$VAM_BASE" = standard ] && [ "$NO_DOC" != 1 ]; then
+  # harness-hardening HH-R18: a standard image with no reader reads documents as binary files.
+  echo "the image would have no document reader: VAM_DOC_PATH is not set (pass the kit's vam-doc, or --no-doc for a dev image without it)" >&2
+  exit 2
+elif [ "$VAM_BASE" = standard ]; then
+  echo "WARNING: --no-doc: the image has no document reader (vam-doc, vam-doc-render)" >&2
 else
   echo "WARNING: --runtime without VAM_DOC_PATH: the image has no vam-doc" >&2
 fi
@@ -142,14 +154,24 @@ if [ "$VAM_BASE" = standard ]; then
       --target x86_64-unknown-linux-gnu --profile release-guest \
       -p vam-doc --bin vam-doc-render >&2
     VAM_DOC_RENDER_BINARY="${CARGO_TARGET_DIR:-$WORKSPACE_ROOT/target}/x86_64-unknown-linux-gnu/release-guest/vam-doc-render"
-  else
-    echo "WARNING: --runtime without VAM_DOC_RENDER_PATH: the image has no page renderer" >&2
-  fi
+  elif [ "$NO_DOC" != 1 ]; then
+    echo "the image would have no document reader: VAM_DOC_RENDER_PATH is not set (pass the kit's vam-doc-render, or --no-doc for a dev image without it)" >&2
+    exit 2
+  fi # else --no-doc: warned once above
 fi
+# PDFium comes from VAM_PDFIUM_DIR (a node kit ships it, HH-R17), read only, or is fetched by its
+# pin into a temporary directory of our own, the only one removed afterwards.
+PDFIUM_OWN=0
 if [ -n "$VAM_DOC_RENDER_BINARY" ]; then
   [ -f "$VAM_DOC_RENDER_BINARY" ] || { echo "no vam-doc-render at $VAM_DOC_RENDER_BINARY" >&2; exit 2; }
-  PDFIUM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vam-pdfium.XXXXXX")"
-  "$SCRIPT_DIR/base/fetch-pdfium.sh" x86_64 "$PDFIUM_DIR" >/dev/null
+  if [ -n "${VAM_PDFIUM_DIR:-}" ]; then
+    [ -s "$VAM_PDFIUM_DIR/libpdfium.so" ] || { echo "VAM_PDFIUM_DIR: no libpdfium.so at $VAM_PDFIUM_DIR/libpdfium.so" >&2; exit 2; }
+    PDFIUM_DIR="$VAM_PDFIUM_DIR"
+  else
+    PDFIUM_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vam-pdfium.XXXXXX")"
+    PDFIUM_OWN=1
+    "$SCRIPT_DIR/base/fetch-pdfium.sh" x86_64 "$PDFIUM_DIR" >/dev/null
+  fi
 fi
 
 echo "=== Creating staging directory ($VAM_BASE base) ==="
@@ -381,7 +403,7 @@ if [ -n "$VAM_DOC_RENDER_BINARY" ]; then
   $SUDO cp "$PDFIUM_DIR"/licenses/* "$STAGING_DIR/usr/local/lib/vam-doc/licenses/"
   $SUDO chmod 0644 "$STAGING_DIR/usr/local/lib/vam-doc/libpdfium.so" "$STAGING_DIR"/usr/local/lib/vam-doc/licenses/*
   $SUDO chown -R root:root "$STAGING_DIR/usr/local/bin/vam-doc-render" "$STAGING_DIR/usr/local/lib/vam-doc"
-  rm -rf "$PDFIUM_DIR"
+  if [ "$PDFIUM_OWN" = 1 ]; then rm -rf "$PDFIUM_DIR"; fi
   ls -l "$STAGING_DIR/usr/local/bin/vam-doc-render" "$STAGING_DIR/usr/local/lib/vam-doc/libpdfium.so"
 fi
 

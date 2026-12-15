@@ -132,6 +132,93 @@ pub fn scope_for_session(store: &SqliteWorkflowStore, session_id: &str) -> Optio
     })
 }
 
+/// Whose board seeds a session's guest todo file (HH-R25, HH-R26).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SeedScope {
+    /// The session has no run yet: the file is left as the commit holds it.
+    NoRun,
+    /// The run's Space and thread.
+    Thread { space_id: String, thread_id: String },
+    /// The run's thread could not be read: the file is written empty.
+    Unreadable,
+}
+
+/// The seed scope of a session: its run's (Space, thread).
+pub fn seed_scope(store: &SqliteWorkflowStore, session_id: &str) -> SeedScope {
+    let run_id = match store.find_run_id_for_session(session_id) {
+        Ok(Some(run_id)) => run_id,
+        Ok(None) => return SeedScope::NoRun,
+        Err(err) => {
+            tracing::warn!(session = %session_id, "todo seed: run not read: {err}");
+            return SeedScope::Unreadable;
+        }
+    };
+    match crate::run_checkpoint::thread_scope_for_session(store, session_id, &run_id) {
+        Ok((space_id, thread_id)) => SeedScope::Thread {
+            space_id,
+            thread_id,
+        },
+        Err(err) => {
+            tracing::warn!(session = %session_id, "todo seed: thread not read: {err}");
+            SeedScope::Unreadable
+        }
+    }
+}
+
+/// The guest todo file (`workspace/.vam/agent/todos.json`) a session starts with: the board of
+/// its run's thread, one item per step in `position` order, as data (HH-R25, HH-R28). `[]` for a
+/// thread with no steps or a board that cannot be read (a warning is logged); `None` when the
+/// session has no run, so the committed file stays (HH-R26). Reads only: no board write, no event.
+pub fn todo_seed(
+    store: &SqliteWorkflowStore,
+    session_id: &str,
+    scope: &SeedScope,
+) -> Option<Vec<u8>> {
+    let steps = match scope {
+        SeedScope::NoRun => return None,
+        SeedScope::Unreadable => Vec::new(),
+        SeedScope::Thread {
+            space_id,
+            thread_id,
+        } => {
+            let read = store
+                .connection
+                .lock()
+                .map_err(|_| OrchestratorError::StorageUnavailable)
+                .and_then(|conn| read_steps(&conn, space_id, thread_id));
+            match read {
+                Ok(steps) => steps,
+                Err(err) => {
+                    tracing::warn!(session = %session_id, "todo seed: board not read: {err}");
+                    Vec::new()
+                }
+            }
+        }
+    };
+    Some(guest_todo_json(&steps))
+}
+
+/// The guest file's JSON for board steps: `id`, `content`, `status` (the board state),
+/// `assignee`, and `note` when set.
+pub fn guest_todo_json(steps: &[BoardStep]) -> Vec<u8> {
+    let items: Vec<Value> = steps
+        .iter()
+        .map(|step| {
+            let mut item = json!({
+                "id": step.id,
+                "content": step.content,
+                "status": step.state,
+                "assignee": step.assignee,
+            });
+            if let Some(note) = &step.note {
+                item["note"] = json!(note);
+            }
+            item
+        })
+        .collect();
+    serde_json::to_vec_pretty(&items).unwrap_or_else(|_| b"[]".to_vec())
+}
+
 fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

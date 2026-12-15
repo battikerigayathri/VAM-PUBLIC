@@ -1,0 +1,26 @@
+id: a-shared-app-run-is-told-it-uses-its-own-connections
+title: A shared App's model is told the App uses its own connections and what to say when a tool is missing
+description: >
+  A shared App with nothing set starts a run. The model's instructions say the App uses its own
+  connections, not its owner's, and that it should say so when a tool it needs is not in its list.
+tags: [apps]
+needs: process
+given:
+  - org-publisher
+  - agent-plain
+  - shared-app
+when:
+  - identity-request: { as: shared-app, credential: app-key, method: post, path: "/v1/apps/{{app:shared-app}}/spaces", status: 201, body: { ref: c }, remember: { field: spaceId, as: sp } }
+  - chat: { text: "e2e-step:look Find the order in the database", app: shared-app, space: "{{sp}}", wait: true }
+then:
+  - expect: { run: succeeded }
+  - expect: { event: run.completed, fields: { answer: "told about connections" } }
+guards:
+  - vam:crates/vam-orchestrator/src/app_surface.rs
+  - vam:crates/vam-orchestrator/src/api/app_runs.rs
+mock:
+  - when: { step: look, systemContains: "this App has no connection for it" }
+    reply: { text: "told about connections" }
+  - when: { step: look }
+    reply: { text: "not told" }
+status: active

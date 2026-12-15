@@ -2,7 +2,8 @@
 //!
 //! A background job starts from a copy of the main Space's files (the **base**). When the job
 //! is reviewed, and again when it is applied, vamd compares three file lists, path by path,
-//! outside the host's `.vam/` and the guest's `workspace/.vam/`: the **base** (the main Space's HEAD when the copy was made), the
+//! outside the host's `.vam/`, the guest's `workspace/.vam/` and the MCP skill folders
+//! `skills/mcp-<id>/`: the **base** (the main Space's HEAD when the copy was made), the
 //! **copy** (the copy's HEAD now) and **main** (the main Space's HEAD now).
 //!
 //! A path is the same on two sides when both have it with the same chunk list, which is the
@@ -60,13 +61,26 @@ pub struct ThreeWay {
 }
 
 /// Whether a path is the user's: not the host's `.vam` at the top of the Space (conversations,
-/// board notes) and not the guest's `workspace/.vam` (the agent's observation log and package
-/// state, which every run of the Space writes). Both are the host's own and never compared.
+/// board notes), not the guest's `workspace/.vam` (the agent's observation log and package
+/// state, which every run of the Space writes) and not an MCP connection's skill folder
+/// `skills/mcp-<id>/` (vamd rewrites it at every session start with that session's own fence
+/// key). All three are VAM's own and never compared.
 fn outside_vam(path: &str) -> bool {
     path != ".vam"
         && !path.starts_with(".vam/")
         && path != "workspace/.vam"
         && !path.starts_with("workspace/.vam/")
+        && !is_mcp_skill_path(path)
+}
+
+/// `skills/mcp-<id>/<more>` with a non-empty `<id>`: a file inside an MCP connection's skill
+/// folder. `skills/mcp-x` (no folder), `skills/mcp-/a` (no id) and any other `skills/` folder
+/// are not.
+fn is_mcp_skill_path(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("skills/mcp-") else {
+        return false;
+    };
+    matches!(rest.split_once('/'), Some((id, more)) if !id.is_empty() && !more.is_empty())
 }
 
 fn by_path(files: &[ManifestFile]) -> BTreeMap<&str, &ManifestFile> {
@@ -126,8 +140,8 @@ pub fn three_way(base: &[ManifestFile], copy: &[ManifestFile], main: &[ManifestF
 /// Why a set of [`Change`]s cannot be written into the main Space's files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyError {
-    /// A change names a path that is not a plain relative path outside `.vam/`. The compare never
-    /// makes one (it skips `.vam/` and a manifest path is checked when it is committed); this
+    /// A change names a path that is not a plain relative path outside `.vam/`, `workspace/.vam/`
+    /// and `skills/mcp-<id>/`. The compare never makes one (it skips those, and a manifest path is checked when it is committed); this
     /// is the last line before anything is written.
     UnsafePath(String),
     /// A change takes a file from the copy that the copy does not have.
@@ -158,8 +172,8 @@ impl std::error::Error for ApplyError {}
 /// The main Space's file list with `changes` applied: each change takes the copy's entry for its
 /// path (added or changed) or removes the path (deleted); every other entry, `.vam/` included,
 /// is main's own, untouched. Only paths named by `changes` are touched, each checked first: a
-/// plain relative path (no empty, `.` or `..` part, no NUL, not absolute) that is not `.vam` or
-/// under `.vam/`. The result is sorted by path and has no path that is a folder of another
+/// plain relative path (no empty, `.` or `..` part, no NUL, not absolute) that is not `.vam`,
+/// under `.vam/` or `workspace/.vam/`, or inside `skills/mcp-<id>/`. The result is sorted by path and has no path that is a folder of another
 /// ([`ApplyError::Collision`]).
 pub fn apply_changes(
     main: &[ManifestFile],
@@ -214,9 +228,9 @@ pub fn apply_changes(
 /// A copy's fresh file list after Ask for changes (BG-R42, R43).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rebuilt {
-    /// The new list, sorted by path: main's latest files outside `.vam/` and `workspace/.vam/`
-    /// with the copy's changes put back on top, and the copy's own `.vam/` and `workspace/.vam/`
-    /// entries.
+    /// The new list, sorted by path: main's latest files outside `.vam/`, `workspace/.vam/` and
+    /// `skills/mcp-<id>/` with the copy's changes put back on top, and the copy's own entries
+    /// under those.
     pub files: Vec<ManifestFile>,
     /// Paths where the main Space changed the same file differently, or put a file where the copy
     /// needs a folder (or the reverse): the copy's version was kept. Sorted.
@@ -233,8 +247,8 @@ enum Side {
 
 /// The copy's new file list over the main Space's latest files (BG-R42, R43): every path the
 /// copy changed against `base` takes the copy's version (or is removed where the copy deleted
-/// it); every other path outside `.vam/` is main's; the copy's own `.vam/` and `workspace/.vam/`
-/// entries come from the copy. A path both sides changed to different content is an overlap, and
+/// it); every other path outside `.vam/` is main's; the copy's own `.vam/`, `workspace/.vam/`
+/// and `skills/mcp-<id>/` entries come from the copy. A path both sides changed to different content is an overlap, and
 /// so is a file on one side where the other needs a folder: the copy's path stays, main's goes.
 /// Pure: no chunk is read or written.
 pub fn rebuild_copy(
@@ -272,7 +286,8 @@ pub fn rebuild_copy(
             files.insert(path.to_string(), ((**c).clone(), Side::Copy));
         }
     }
-    // The copy's own `.vam/` and `workspace/.vam/`: its conversation and notes, never main's.
+    // The copy's own `.vam/`, `workspace/.vam/` and MCP skill folders: its conversation, notes
+    // and its session's connection skills, never main's.
     for f in copy.iter().filter(|f| !outside_vam(&f.path)) {
         files.insert(f.path.clone(), (f.clone(), Side::Copy));
     }
@@ -690,5 +705,113 @@ mod tests {
                 .any(|g| g.path.starts_with(&format!("{}/", f.path)))
         });
         assert!(!clash);
+    }
+
+    /// Every session rewrites an MCP connection's skill folder with its own fence key, so base,
+    /// copy and main each hold different bytes there: none of it is a change or a conflict.
+    #[test]
+    fn three_way_skips_mcp_skill_folders() {
+        let base = vec![
+            file("skills/mcp-jira/manifest.json", &["b1"]),
+            file("skills/mcp-jira/SKILLS.md", &["b2"]),
+            file("notes.txt", &["n"]),
+        ];
+        let copy = vec![
+            file("skills/mcp-jira/manifest.json", &["c1"]),
+            file("skills/mcp-jira/SKILLS.md", &["c2"]),
+            file("skills/mcp-linear/manifest.json", &["c3"]),
+            file("notes.txt", &["n2"]),
+        ];
+        let main = vec![
+            file("skills/mcp-jira/manifest.json", &["m1"]),
+            file("skills/mcp-jira/SKILLS.md", &["m2"]),
+            file("notes.txt", &["n"]),
+        ];
+        let got = three_way(&base, &copy, &main);
+        let kinds: Vec<(&str, ChangeKind)> = got
+            .changes
+            .iter()
+            .map(|c| (c.path.as_str(), c.kind))
+            .collect();
+        assert_eq!(kinds, vec![("notes.txt", ChangeKind::Changed)]);
+        assert!(got.conflicts.is_empty());
+    }
+
+    #[test]
+    fn apply_changes_refuses_mcp_skill_path() {
+        let main = vec![file("skills/mcp-x/manifest.json", &["m"])];
+        let copy = vec![file("skills/mcp-x/manifest.json", &["c"])];
+        for kind in [ChangeKind::Changed, ChangeKind::Deleted] {
+            let got = apply_changes(&main, &copy, &[change("skills/mcp-x/manifest.json", kind)]);
+            assert!(matches!(got, Err(ApplyError::UnsafePath(_))), "{kind:?}");
+        }
+        // Main's own entry is kept when the copy changes something else.
+        let copy = vec![
+            file("skills/mcp-x/manifest.json", &["c"]),
+            file("a.txt", &["a"]),
+        ];
+        let got = apply_changes(&main, &copy, &[change("a.txt", ChangeKind::Added)]).unwrap();
+        let by: BTreeMap<&str, &[String]> = got
+            .iter()
+            .map(|f| (f.path.as_str(), f.chunks.as_slice()))
+            .collect();
+        assert_eq!(
+            by["skills/mcp-x/manifest.json"],
+            ["m".to_string()].as_slice()
+        );
+    }
+
+    #[test]
+    fn rebuild_copy_keeps_its_own_mcp_skills() {
+        let base = vec![file("skills/mcp-x/manifest.json", &["b"])];
+        let copy = vec![
+            file("skills/mcp-x/manifest.json", &["c"]),
+            file("skills/mcp-x/SKILLS.md", &["c2"]),
+            file("report.txt", &["r"]),
+        ];
+        let main = vec![
+            file("skills/mcp-x/manifest.json", &["m"]),
+            file("skills/mcp-y/manifest.json", &["m2"]),
+        ];
+        let got = rebuild_copy(&base, &copy, &main);
+        assert_eq!(got.kept, 1);
+        assert!(got.overlaps.is_empty());
+        let by: BTreeMap<&str, &[String]> = got
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.chunks.as_slice()))
+            .collect();
+        assert_eq!(
+            by["skills/mcp-x/manifest.json"],
+            ["c".to_string()].as_slice()
+        );
+        assert_eq!(by["skills/mcp-x/SKILLS.md"], ["c2".to_string()].as_slice());
+        assert_eq!(by["report.txt"], ["r".to_string()].as_slice());
+        assert!(!by.contains_key("skills/mcp-y/manifest.json"));
+    }
+
+    #[test]
+    fn mcp_look_alike_paths_are_user_files() {
+        let paths = [
+            "skills/mcp-x",
+            "skills/mcp-notes.md",
+            "skills/mcpx/a",
+            "skills/mcp-/a",
+            "skills/mcp-x/",
+            "workspace/skills/mcp-x/a",
+            "docs/skills/mcp-x/a",
+        ];
+        for path in paths {
+            let base = vec![file(path, &["b"])];
+            let only_copy = three_way(&base, &[file(path, &["c"])], &base);
+            let kinds: Vec<(&str, ChangeKind)> = only_copy
+                .changes
+                .iter()
+                .map(|c| (c.path.as_str(), c.kind))
+                .collect();
+            assert_eq!(kinds, vec![(path, ChangeKind::Changed)], "{path}");
+            let both = three_way(&base, &[file(path, &["c"])], &[file(path, &["m"])]);
+            assert_eq!(both.conflicts, vec![path.to_string()], "{path}");
+        }
     }
 }

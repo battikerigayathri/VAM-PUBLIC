@@ -1,0 +1,30 @@
+id: node-init-from-a-release-bundle-hands-the-reader-to-the-image-build
+title: A node installed from a release bundle builds its base with the bundle's document reader
+description: >
+  `vam node init --no-systemd` from an extracted bundle whose top holds `vam-doc` and
+  `vam-doc-render` beside `vam-runtime`, and whose kit holds `pdfium/libpdfium.so`, builds the
+  base from the kit and hands the kit's builder all three: the base manifest the builder writes
+  names the sha256 of the bundle's `vam-doc`, `vam-doc-render` and `libpdfium.so`, not `none`.
+
+  The fixture bundle's kit builder is a shell stub that needs no Docker: it writes a small image
+  and a manifest naming the sha256 of the runtime and of each reader file it was handed
+  (`none` for one it was not given). Its files are fixtures, never real binaries or pins.
+tags: [release]
+needs: process
+given: []
+when:
+  - cli:
+      args: [node, init, --root, "{{root}}", --no-systemd, --vamd, "{{vamd}}"]
+      root: { from: node-init/bundle }
+      cwd: root
+      copyCli: kit-1/vam
+      exit: ok
+      capture: "admin key: "
+      contains:
+        - "done base: built from the kit"
+      files:
+        var/lib/vam/assets/rootfs.base.json:
+          contains: "\"vam_doc\": \"b9c13581e17e0abf593824613b4ffd7cfdc3990269c4334b5b6dab026d225fa3\", \"vam_doc_render\": \"ffd3c942f57f6e4b516a7ee2ff5da796505d9c330401f37ecba612ee85ecf5e5\", \"libpdfium\": \"5f187b6e6c147caf57e3cb76e07ea540e0842a6cec857d2a2a29cf799da817ae\""
+guards:
+  - vam:crates/vam-cli/src/cmd/node_install.rs
+status: active
