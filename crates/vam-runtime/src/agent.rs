@@ -2681,7 +2681,10 @@ fn build_inference_request(
 fn read_todo_plan(ws_root: &std::path::Path) -> Option<String> {
     let text = std::fs::read_to_string(ws_root.join(".vam/agent/todos.json")).ok()?;
     let text = text.trim();
-    (!text.is_empty()).then(|| vam_spec::compaction::cap_str(text, 4 * 1024))
+    // An empty list (a thread with no board steps is seeded `[]`, HH-R25) is no plan to recite.
+    let empty_list =
+        serde_json::from_str::<Vec<serde_json::Value>>(text).is_ok_and(|items| items.is_empty());
+    (!text.is_empty() && !empty_list).then(|| vam_spec::compaction::cap_str(text, 4 * 1024))
 }
 
 // Boxing would change the variant constructors; the enum is short-lived.
@@ -5582,6 +5585,19 @@ mod tests {
         assert!(vam_spec::compaction::is_recitation_note(note));
         let hint = got.context_hint.unwrap();
         assert_eq!(hint.lane, vam_spec::v1::context_hint::Lane::Note as i32);
+    }
+
+    #[test]
+    fn an_empty_todo_list_is_not_recited() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(".vam/agent/todos.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        assert_eq!(read_todo_plan(dir.path()), None);
+        std::fs::write(&file, "[]\n").unwrap();
+        assert_eq!(read_todo_plan(dir.path()), None);
+        let plan = r#"[{"id":"1","content":"a","status":"pending"}]"#;
+        std::fs::write(&file, plan).unwrap();
+        assert_eq!(read_todo_plan(dir.path()).as_deref(), Some(plan));
     }
 
     #[test]
