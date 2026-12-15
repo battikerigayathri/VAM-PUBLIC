@@ -4,7 +4,7 @@ code: HH
 lane: harness-hardening (branch fix/harness-hardening)
 phase: HH2
 title: Job mode runs each step once; each thread starts with its own todo list
-status: verified
+status: shipped (2026-12-15, release harness-hardening HH1-HH4, v0.1.0-rc.8)
 verified: 2026-12-14 (W0 #479, W1 #482, W2 #484; scenarios a-step-the-model-reopens-is-not-run-again, each-thread-starts-with-its-own-todo-list green on the lane at 2c94bdb)
 approved_by: coordinator for Roshan (overnight go-ahead, msg 2026-12-14 19:16Z), 2026-12-14 19:24Z, with the recommended golden-image answer
 design: design/harness-hardening.md (sections 2 HH2 and its two diagrams, 3 rows 1 and 2, 5 bullets 2 to 4, 6 rows 1 and 2, 7 rows 2 and 5, 8 row HH2, question 2 and 5)

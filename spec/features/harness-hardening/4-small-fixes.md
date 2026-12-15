@@ -4,9 +4,10 @@ code: HH
 lane: fix/harness-hardening
 phase: HH4
 title: Small fixes (cancel, judge cut-off, App switches answer, plain reasons)
-status: approved
+status: shipped (2026-12-15, release harness-hardening HH1-HH4, v0.1.0-rc.8)
 approved_by: coordinator for Roshan (overnight go, 2026-12-14 19:16Z), 2026-12-14 19:22Z
 approved_at: 2026-12-14
+verified_at: 2026-12-14  # VAM #481 (2c3276c): CI green, spec review HH-R40 to R46 all met
 design: design/harness-hardening.md (sections 2, 4, 5, 6, 7, 8 row HH4)
 scope: https://claude.ai/artifact/PZcaSRXidVW2svVd5Zq9RE (Part 1)
 tracker: this file

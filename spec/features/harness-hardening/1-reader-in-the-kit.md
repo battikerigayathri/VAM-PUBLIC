@@ -4,7 +4,7 @@ code: HH (HH1 uses HH-R10 to R19)
 lane: harness-hardening (branch fix/harness-hardening)
 phase: HH1
 title: Reader in the node kit
-status: verified
+status: shipped (2026-12-15, release harness-hardening HH1-HH4, v0.1.0-rc.8)
 verified_at: 2026-12-14  # VAM #483 (a13ff58): CI green incl. release-build (node bundle with the reader, assemble scan, install-smoke); spec review 10/10 met after one fix
 approved_by: coordinator for Roshan (owner), under his overnight go-ahead of 2026-12-14 19:16Z
 approved_at: 2026-12-14
