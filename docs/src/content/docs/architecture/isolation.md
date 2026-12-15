@@ -8,6 +8,7 @@ proves:
   - node-reports-the-isolation-it-runs
   - receipt-names-the-isolation-the-run-had
   - guest-has-no-route-off-the-vm
+  - a-shell-command-cannot-write-outside-its-folders
   - guest-proxy-never-binds-wildcard
   - host-tool-output-fits-frame
   - vault-secret-is-not-in-the-guest
@@ -34,6 +35,7 @@ and root). The lane is a separate CI job. Every scenario named here has `status:
 | No route off the VM | The guest's routing tables have no default route. Only the host proxy reaches out. | `crates/vam-network/src/` | `guest-has-no-route-off-the-vm` |
 | Loopback guest proxy | The proxy in the guest listens on `127.0.0.1:3128` and never on a wildcard address. | `crates/vam-runtime/src/egress.rs:333`, bind path `:437-484` | `guest-proxy-never-binds-wildcard` |
 | Secrets stay on the host | A vault secret is substituted at the host proxy. It is not in the guest's environment, boot arguments or workspace. | `crates/vam-network/src/proxy/mitm.rs` | `vault-secret-is-not-in-the-guest` |
+| Tool confinement | A `run` or skill tool command gets a Landlock folder policy, then drops to uid 1000, gid 100, with a scrubbed environment. In the microVM guest a kernel without Landlock stops the command; process mode falls back and runs it without the policy. | `crates/vam-runtime/src/exec.rs:696-738`, `crates/vam-runtime/src/landlock.rs` | `a-shell-command-cannot-write-outside-its-folders` |
 | The isolation line | The node and the run receipt report what the node ran with. The line is built from the running config, never a constant. | `crates/vam-orchestrator/src/isolation.rs:55-68` | `node-reports-the-isolation-it-runs`, `receipt-names-the-isolation-the-run-had` |
 
 ### The jailer
@@ -83,10 +85,6 @@ build if a default `vamd` or guest contains it (`scripts/e2e/check-release-gate.
 
 ## What is not proved
 
-- **Tool confinement.** In the guest, a tool process gets a Landlock filesystem policy and then
-  drops to uid 1000, gid 100 (`crates/vam-runtime/src/exec.rs:634,700,711`). If the kernel lacks
-  Landlock the policy is skipped and the tool still runs. No scenario checks that a tool cannot
-  read or write outside its roots. Treat tool confinement as not proved.
 - **Egress to an ungranted host.** The scenario `egress-refuses-an-ungranted-host` is `pending`. This
   page does not cite it. The host proxy and gate exist (`crates/vam-network/src/gate.rs`) and have
   unit tests, but there is no passing end-to-end scenario for a refusal yet.
