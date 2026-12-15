@@ -872,6 +872,13 @@ impl WorkspaceManager {
                     parent,
                 )?;
             }
+            // A new inode: on a host without reflinks the committed file can be a hard link
+            // into the shared cache, which a write in place would change.
+            match fs::remove_file(&todo_path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(Drive9Error::Io(e).at("materialize.todo_seed", &todo_path)),
+            }
             io_at(
                 fs::write(&todo_path, seed),
                 "materialize.todo_seed",
@@ -929,6 +936,13 @@ impl WorkspaceManager {
                 self.image_io
                     .replace_file(&image_path, GUEST_TODO_REL_PATH, &todo_path)
                     .map_err(|e| e.at("materialize.todo_seed_image", &image_path))?;
+            } else if let Err(e) = self.image_io.remove_file(&image_path, GUEST_TODO_REL_PATH) {
+                // With no seed and no committed file the session starts with no list, as on a
+                // cache miss, never with the list of the session that baked the template.
+                tracing::warn!(
+                    "could not clear the template's todo file: {}",
+                    e.at("materialize.todo_clear_image", &image_path)
+                );
             }
         }
 

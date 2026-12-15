@@ -39,7 +39,10 @@ rustup target add --toolchain "$toolchain" "$triple" >&2
 echo "=== Building $bin ($triple, release-guest) ===" >&2
 (cd "$repo" && CARGO_INCREMENTAL=0 RUSTFLAGS="$flags" cargo "+$toolchain" build --locked \
   --target "$triple" --profile release-guest -p vam-doc --bin "$bin" >&2)
-built="${CARGO_TARGET_DIR:-$repo/target}/$triple/release-guest/$bin"
+# Cargo ran in $repo, so a relative CARGO_TARGET_DIR is relative to it.
+target_dir="${CARGO_TARGET_DIR:-target}"
+case "$target_dir" in /*) ;; *) target_dir="$repo/$target_dir" ;; esac
+built="$target_dir/$triple/release-guest/$bin"
 [ -f "$built" ] || die "$built was not produced"
 for p in "$repo/" "$cargo_home/" "$rustup_home/"; do
   if grep -aqF -- "$p" "$built"; then die "$bin still contains the build path $p"; fi

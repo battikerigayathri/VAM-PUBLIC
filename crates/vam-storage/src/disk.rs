@@ -167,6 +167,15 @@ pub trait Drive9ImageIo: Send + Sync + std::fmt::Debug {
             "this image IO cannot write a file into an image",
         )))
     }
+
+    /// Removes the file at `guest_path` inside an existing ext4 image, if there is one. An image
+    /// IO that cannot write refuses.
+    fn remove_file(&self, image_path: &Path, guest_path: &str) -> Result<(), Drive9Error> {
+        let _ = (image_path, guest_path);
+        Err(Drive9Error::Io(std::io::Error::other(
+            "this image IO cannot remove a file from an image",
+        )))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -194,6 +203,29 @@ impl E2fsImageIo {
                 "debugfs command failed ({:?}): {}",
                 status.code(),
                 command
+            ))));
+        }
+        Ok(())
+    }
+
+    /// Like `run_debugfs_write`, but also fails when debugfs prints anything other than its
+    /// banner: debugfs exits 0 after a failed command (a full disk, for one).
+    fn run_debugfs_write_checked(image: &str, command: &str) -> Result<(), Drive9Error> {
+        let out = Command::new("debugfs")
+            .args(["-w", "-R", command, image])
+            .stdout(std::process::Stdio::null())
+            .output()?;
+        let errors: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with("debugfs "))
+            .map(str::to_string)
+            .collect();
+        if !out.status.success() || !errors.is_empty() {
+            return Err(Drive9Error::Io(std::io::Error::other(format!(
+                "debugfs command failed ({:?}): {}: {}",
+                out.status.code(),
+                command,
+                errors.join("; ")
             ))));
         }
         Ok(())
@@ -265,7 +297,30 @@ impl Drive9ImageIo for E2fsImageIo {
         // `rm` fails when there is no file yet; `write` refuses to overwrite one.
         let _ = Self::run_debugfs_write(image, &format!("rm /{guest}"));
         Self::ensure_guest_dir(image, guest.rsplit_once('/').map(|(p, _)| p).unwrap_or(""))?;
-        Self::run_debugfs_write(image, &format!("write {host} /{guest}"))
+        Self::run_debugfs_write_checked(image, &format!("write {host} /{guest}"))
+    }
+
+    fn remove_file(&self, image_path: &Path, guest_path: &str) -> Result<(), Drive9Error> {
+        let image = image_path.to_str().ok_or_else(|| {
+            Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "image_path is not valid UTF-8",
+            ))
+        })?;
+        let guest = guest_path.trim_matches('/');
+        if guest.is_empty()
+            || guest
+                .split('/')
+                .any(|s| s.is_empty() || s == "." || s == "..")
+        {
+            return Err(Drive9Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "bad guest path",
+            )));
+        }
+        // `rm` fails when there is no file, which is the wanted end state.
+        let _ = Self::run_debugfs_write(image, &format!("rm /{guest}"));
+        Ok(())
     }
 
     fn build_image(
@@ -578,5 +633,44 @@ mod tests {
         assert!(dst_dir.join("test.txt").exists());
         let content = std::fs::read_to_string(dst_dir.join("test.txt")).unwrap();
         assert_eq!(content, "hello drive9 ext4");
+    }
+
+    #[test]
+    fn a_file_written_into_an_image_can_be_removed_and_a_failed_write_is_an_error() {
+        if Command::new("mke2fs").arg("-V").output().is_err()
+            || Command::new("debugfs").arg("-V").output().is_err()
+        {
+            eprintln!("Skipping: mke2fs or debugfs not installed");
+            return;
+        }
+        let dir = tempdir().unwrap();
+        let src_dir = dir.path().join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(src_dir.join("keep.txt"), b"keep").unwrap();
+        let img_path = dir.path().join("drive.ext4");
+        let io = E2fsImageIo::new();
+        io.build_image(&src_dir, &img_path, 4 * 1024 * 1024)
+            .unwrap();
+
+        let small = dir.path().join("todos.json");
+        std::fs::write(&small, b"[]").unwrap();
+        io.replace_file(&img_path, "a/b/todos.json", &small)
+            .unwrap();
+        let out = dir.path().join("out1");
+        io.extract_image(&img_path, &out).unwrap();
+        assert_eq!(std::fs::read(out.join("a/b/todos.json")).unwrap(), b"[]");
+
+        io.remove_file(&img_path, "a/b/todos.json").unwrap();
+        // Removing a file that is not there is not an error.
+        io.remove_file(&img_path, "a/b/todos.json").unwrap();
+        let out = dir.path().join("out2");
+        io.extract_image(&img_path, &out).unwrap();
+        assert!(!out.join("a/b/todos.json").exists());
+        assert!(out.join("keep.txt").exists());
+
+        // A file bigger than the image: debugfs exits 0, its message is the signal.
+        let big = dir.path().join("big.json");
+        std::fs::write(&big, vec![b'x'; 16 * 1024 * 1024]).unwrap();
+        assert!(io.replace_file(&img_path, "big.json", &big).is_err());
     }
 }

@@ -99,7 +99,9 @@ case "$kind" in
     need_file "$runtime"; install -m 755 "$runtime" "$d/vam-runtime"
     install -m 755 "$doc" "$d/vam-doc"; install -m 755 "$doc_render" "$d/vam-doc-render"
     mkdir -p "$base/pdfium/licenses"; install -m 644 "$pdfium/libpdfium.so" "$base/pdfium/libpdfium.so"
-    for f in "$pdfium"/licenses/*; do [ -f "$f" ] && install -m 644 "$f" "$base/pdfium/licenses/"; done
+    lic=0
+    for f in "$pdfium"/licenses/*; do [ -f "$f" ] && install -m 644 "$f" "$base/pdfium/licenses/" && lic=$((lic + 1)); done
+    [ "$lic" -gt 0 ] || die "$pdfium/licenses has no licence files"
     for f in LICENSE-APACHE LICENSE-MIT NOTICE README.md; do need_file "$repo/$f"; install -m 644 "$repo/$f" "$d/$f"; done
     need_file "$repo/scripts/assets.pins"; install -m 644 "$repo/scripts/assets.pins" "$d/scripts/assets.pins"
     need_file "$repo/scripts/build-rootfs.sh"; install -m 755 "$repo/scripts/build-rootfs.sh" "$base/build-rootfs.sh"
