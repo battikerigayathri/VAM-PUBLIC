@@ -2,16 +2,18 @@ id: todo-is-recited-each-turn-when-enabled
 title: The agent's todo list is recited to the model each turn only when the run turns recitation on
 tags: [context]
 needs: process
-description: One chat writes a plan with todo_write. A new thread with default switches never shows the plan to the model; a new thread with recitation on does. New threads keep the earlier todo_write call out of the request, so only recitation can put the plan there.
+description: One chat writes a plan with todo_write. A follow-up in the same thread with default switches never shows the plan to the model as its last message; a follow-up with recitation on does. Each thread starts with its own todo list (HH-R25), so the follow-ups stay in the plan's thread, and the mock reads only the last message, where only recitation can put the plan.
 given:
   - org-admin
   - agent-with-todo-list
 when:
   - chat: "e2e-step:plan Plan the work"
   - expect: { file: { path: .vam/agent/todos.json, present: true } }
-  - chat: "e2e-step:plain What is next?"
+  - identity-request: { as: org-admin, credential: key, path: "/v1/runs?pageSize=1", status: 200, remember: { field: statuses.0.threadId, as: tha } }
+  - identity-request: { as: org-admin, credential: key, path: "/v1/runs?pageSize=1", status: 200, remember: { field: statuses.0.spaceId, as: spa } }
+  - chat: { text: "e2e-step:plain What is next?", thread: { id: "{{tha}}", space: "{{spa}}" } }
   - expect: { thread: { role: assistant, contains: "no plan" } }
-  - chat: { text: "e2e-step:recite What is next?", harness: { context: { reciteTodo: true } } }
+  - chat: { text: "e2e-step:recite What is next?", thread: { id: "{{tha}}", space: "{{spa}}" }, harness: { context: { reciteTodo: true } } }
   - expect: { thread: { role: assistant, contains: "saw plan" } }
 guards:
   - vam:crates/vam-runtime/src/agent.rs
@@ -21,11 +23,11 @@ mock:
     reply: { text: planned }
   - when: { step: plan }
     reply: { toolCall: { name: todo_write, args: { todos: [ { id: "1", content: "water-the-ferns-7", status: pending } ] } } }
-  - when: { step: plain, anyContains: water-the-ferns-7 }
+  - when: { step: plain, contains: water-the-ferns-7 }
     reply: { text: saw plan }
   - when: { step: plain }
     reply: { text: no plan }
-  - when: { step: recite, anyContains: water-the-ferns-7 }
+  - when: { step: recite, contains: water-the-ferns-7 }
     reply: { text: saw plan }
   - when: { step: recite }
     reply: { text: no plan }
